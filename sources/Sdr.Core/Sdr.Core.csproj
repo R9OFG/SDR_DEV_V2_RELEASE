@@ -1,3 +1,13 @@
+<!--
+  Sdr.Core.csproj
+
+  Sdr.Core
+  Version: 2.0.0 beta
+  Modified: 02-12-2026
+
+  Autor: R9OFG.RU https://r9ofg.ru/
+-->
+
 <Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
