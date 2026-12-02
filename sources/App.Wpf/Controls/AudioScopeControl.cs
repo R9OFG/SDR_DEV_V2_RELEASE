@@ -284,6 +284,7 @@ namespace SdrWpf.Controls
                 })
                 {
                     canvas.DrawLine(mx, 0, mx, h, cursorPaint);
+                    canvas.DrawLine(0, my, w, my, cursorPaint);
                 }
 
                 // Фиксированная ширина полей — метка не дёргается при смене значений

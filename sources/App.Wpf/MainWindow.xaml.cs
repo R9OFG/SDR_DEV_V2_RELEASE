@@ -1468,7 +1468,7 @@ namespace SdrWpf
             panel.Children.Add(swatch);
             panel.Children.Add(new TextBlock { Text = text, VerticalAlignment = VerticalAlignment.Center });
 
-            var item = new MenuItem { Header = panel };
+            var item = new MenuItem { Header = panel, Tag = swatch };
             item.Click += onClick;
             return item;
         }
@@ -1588,12 +1588,25 @@ namespace SdrWpf
         private ContextMenu MakeGraphMenu(string key, Func<SKColor> current, Action<SKColor> apply)
         {
             var menu = new ContextMenu();
-            menu.Items.Add(ColorMenuItem(Loc.Instance.Text("GraphColor"), current(),
-                (s, e) => PickColor("Spectrum", key, current(), apply)));
+            var colorItem = ColorMenuItem(Loc.Instance.Text("GraphColor"), current(),
+                (s, e) => PickColor("Spectrum", key, current(), apply));
+
+            menu.Items.Add(colorItem);
             menu.Items.Add(new Separator());
             menu.Items.Add(MakePointInfoItem());
 
+            // При каждом открытии подставляем актуальный цвет графика
+            menu.Opened += (s, e) => UpdateColorSwatch(colorItem, current());
+
             return menu;
+        }
+
+        private static void UpdateColorSwatch(MenuItem item, SKColor color)
+        {
+            if (item.Tag is not Border swatch) return;
+
+            swatch.Background = new SolidColorBrush(
+                System.Windows.Media.Color.FromRgb(color.Red, color.Green, color.Blue));
         }
 
         // Колесо мыши по цифровому индикатору частоты
