@@ -5,7 +5,7 @@
 Приложение для анализа I/Q сигналов и управление платой Travel-SDR. В настоящий момент реализована только приемная часть.
 
 <p align="center">
-  <img src="DOCS/images/board-assembled.png" width="760" alt="Плата SDR-DEV v2.0">
+  <img src="0.jpg" width="760" alt="Плата SDR-DEV v2.0">
 </p>
 
 ---
