@@ -7,7 +7,7 @@
 SDR-трансивер на **STM32H723ZGT6**: приём I/Q с двумя 16-битными АЦП, цифровая демодуляция LSB/USB/CW/FM/AM, синтезатор **Si5351A**, дисплей **ST7789 170×320**, внешняя флеш-память **W25Q64**, USB-аудио **UAC1** и один виртуальный COM-порт для CAT и сервисного протокола приложения.
 
 <p align="center">
-  <img src="images/board-assembled.png" width="760" alt="Плата SDR-DEV v2.0">
+  <img src="DOCS/images/board-assembled.png" width="760" alt="Плата SDR-DEV v2.0">
 </p>
 
 ---
@@ -15,14 +15,6 @@ SDR-трансивер на **STM32H723ZGT6**: приём I/Q с двумя 16-�
 ## Приложение SDR_DEV_WPF
 
 WPF-клиент на .NET 8 с графикой SkiaSharp: спектр, водопад, осциллограф I/Q, S-метр, аудио-анализ после демодуляции, менеджер частот, CAT-терминал, настройки и скины.
-
-<p align="center">
-  <img src="images/app-00.png" width="100%" alt="SDR_DEV_WPF: аудио-спектр и осциллограмма">
-</p>
-
-<p align="center">
-  <img src="images/app-01.png" width="100%" alt="SDR_DEV_WPF: панорама, спектр и осциллограф I/Q">
-</p>
 
 ### Возможности
 
@@ -42,6 +34,32 @@ WPF-клиент на .NET 8 с графикой SkiaSharp: спектр, вод
 - Скины, русский/английский интерфейс, шрифты DSEG7/Segment7.
 - Воспроизведение WAV/IQ-файлов, выбор аудиоустройств, PTT.
 - Настройки сохраняются в INI.
+
+### Скриншоты
+
+<p align="center">
+  <img src="DOCS/images/app-00.png" width="100%" alt="SDR_DEV_WPF: аудио-спектр и осциллограмма">
+</p>
+
+<p align="center">
+  <img src="DOCS/images/app-01.png" width="100%" alt="SDR_DEV_WPF: осциллограф I/Q">
+</p>
+
+<p align="center">
+  <img src="DOCS/images/app-02.png" width="100%" alt="SDR_DEV_WPF: I/Q и настройки">
+</p>
+
+<p align="center">
+  <img src="DOCS/images/app-03.png" width="100%" alt="SDR_DEV_WPF: осциллограф и настройки">
+</p>
+
+<p align="center">
+  <img src="DOCS/images/app-04.png" width="100%" alt="SDR_DEV_WPF: аудио-анализ и настройки">
+</p>
+
+<p align="center">
+  <img src="DOCS/images/app-05.png" width="100%" alt="SDR_DEV_WPF: аудио-анализ и настройки">
+</p>
 
 ### Сборка
 
@@ -78,7 +96,7 @@ dotnet publish App.Wpf\App.Wpf.csproj -c Release -r win-x64 `
 > Полярная модуляция TX вынесена в отдельный проект и в этой прошивке не используется.
 
 <p align="center">
-  <img src="images/pcb.png" width="760" alt="Печатные платы SDR-DEV v2.0">
+  <img src="DOCS/images/pcb.png" width="760" alt="Печатные платы SDR-DEV v2.0">
 </p>
 
 ### Сборка прошивки
@@ -115,7 +133,7 @@ cd sources\Firmware
 - [CAT TS-2000](DOCS/CAT_TS2000.txt)
 - [Руководство пользователя](DOCS/SDR_DEV_USER.txt)
 - [История изменений](DOCS/update_info.txt)
-- [Картинки](DOCS/Pics)
+- [Картинки](DOCS/images)
 
 ---
 
@@ -129,8 +147,10 @@ sources/
 release/
   Firmware/      готовые HEX/BIN
   App.Wpf/       SDR_DEV_WPF.exe одним файлом
-images/          скриншоты и фотографии платы
-DOCS/            схема, Gerber, BOM, документация и картинки
+DOCS/
+  images/        скриншоты приложения и фотографии платы
+  Gerber/        Gerber-архив
+  схема, BOM, документация
 ```
 
 ---
