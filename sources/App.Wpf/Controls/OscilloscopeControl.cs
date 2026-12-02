@@ -1,14 +1,3 @@
-﻿/*
- *  OscilloscopeControl.cs
- *  
- *  SDR_DEV_WPF
- *  Version: 2.0.0 beta
- *  Modified: 02-12-2026
- *  
- *  Autor: R9OFG.RU https://r9ofg.ru/
- *  
- */
-
 using SkiaSharp;
 using SkiaSharp.Views.Desktop;
 using SkiaSharp.Views.WPF;
@@ -118,6 +107,9 @@ namespace SdrWpf.Controls
         private bool _hasMouse;
         private float _mouseX;
         private int _lastPixelWidth;
+        private string _markerText = "";
+        private int _markerIdx = -1;
+        private long _markerStamp;
 
         public bool ShowPointInfo
         {
@@ -150,6 +142,7 @@ namespace SdrWpf.Controls
             double scale = _lastPixelWidth / ActualWidth;
             _mouseX = (float)(e.GetPosition(this).X * scale);
             _hasMouse = true;
+            _markerStamp = 0;
 
             if (_showPointInfo) InvalidateVisual();
         }
@@ -412,9 +405,25 @@ namespace SdrWpf.Controls
                 int idx = (int)Math.Round(mx / w * (visible - 1));
                 idx = Math.Clamp(idx, 0, visible - 1);
 
-                double timeMs = (idx - (visible - 1)) / SampleRate * 1000.0;
+                // Значения обновляем не чаще 5 раз в секунду и только при смене
+                // индекса — иначе подпись «мельтешит» на каждом кадре.
+                long now = Environment.TickCount64;
+                if (idx != _markerIdx || now - _markerStamp >= 200 || _markerText.Length == 0)
+                {
+                    double timeMs = (idx - (visible - 1)) / SampleRate * 1000.0;
 
-                string text = $"t = {timeMs:F2} ms   I = {FormatVolts(wi[idx] * 3.3f)}   Q = {FormatVolts(wq[idx] * 3.3f)}";
+                    static string Num(double v, int width, string format)
+                        => v.ToString(format, System.Globalization.CultureInfo.InvariantCulture).PadLeft(width);
+
+                    // Фиксированная ширина полей — метка не дёргается при смене значений
+                    _markerText = "t = " + Num(timeMs, 8, "F2") + " ms   I = "
+                                + Num(wi[idx] * 3.3f, 7, "F2") + " V   Q = "
+                                + Num(wq[idx] * 3.3f, 7, "F2") + " V";
+                    _markerIdx = idx;
+                    _markerStamp = now;
+                }
+
+                string text = _markerText;
 
                 using (var cursorPaint = new SKPaint
                 {

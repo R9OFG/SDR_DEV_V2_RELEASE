@@ -1,14 +1,3 @@
-﻿/*
- *  MainWindow.xaml.cs
- *  
- *  SDR_DEV_WPF
- *  Version: 2.0.0 beta
- *  Modified: 02-12-2026
- *  
- *  Autor: R9OFG.RU https://r9ofg.ru/
- *  
- */
-
 using System.Buffers;
 using System.Diagnostics;
 using System.Globalization;
@@ -210,6 +199,8 @@ namespace SdrWpf
 
         // Цвета как в WinForms-версии (ChangedParams) — меняются по двойному клику
         private SKColor _spectrumColor = new SKColor(0x20, 0xB2, 0xAA); // LightSeaGreen
+        private SKColor _audioSpectrumColor = new SKColor(0x20, 0xB2, 0xAA);
+        private SKColor _audioScopeColor = new SKColor(0x00, 0xE5, 0xFF);
         private SKColor _iColor = new SKColor(0x00, 0xFF, 0x00);        // Lime
         private SKColor _qColor = new SKColor(0x00, 0xFF, 0x00);        // Lime
         private SKColor _freqDigitColor = new SKColor(0x35, 0xD0, 0xA5);
@@ -255,7 +246,7 @@ namespace SdrWpf
             Spectrum.SetStyle(_spectrumColor, centerZero: !_sdrAudioDemod);
             SpectrumI.SetStyle(_iColor, centerZero: false, logAxis: true);
             SpectrumQ.SetStyle(_qColor, centerZero: false, logAxis: true);
-            AudioSpectrum.SetStyle(_spectrumColor, centerZero: false);
+            AudioSpectrum.SetStyle(_audioSpectrumColor, centerZero: false);
 
             Spectrum.FrequencyPicked += OnFrequencyPicked;
             Spectrum.DemodCenterChanged += OnDemodCenterWheel;
@@ -276,7 +267,7 @@ namespace SdrWpf
 
             LoadSettings();
             ApplySpectrumColors();
-            AudioSpectrum.SetStyle(_spectrumColor, centerZero: false);
+            AudioSpectrum.SetStyle(_audioSpectrumColor, centerZero: false);
             ApplyAudioSettings();
 
             _bandInit = true;
@@ -1398,7 +1389,8 @@ namespace SdrWpf
             Spectrum.SetStyle(_spectrumColor, centerZero: !_sdrAudioDemod);
             SpectrumI.SetStyle(_iColor, centerZero: false, logAxis: true);
             SpectrumQ.SetStyle(_qColor, centerZero: false, logAxis: true);
-            AudioSpectrum.SetStyle(_spectrumColor, centerZero: false);
+            AudioSpectrum.SetStyle(_audioSpectrumColor, centerZero: false);
+            AudioScope.WaveColor = _audioScopeColor;
         }
 
         // Переключение режима USB-аудио SDR: I/Q <-> Demod
@@ -1535,6 +1527,18 @@ namespace SdrWpf
                 SpectrumQ.SetStyle(c, centerZero: false, logAxis: true);
             });
 
+            AudioSpectrum.ContextMenu = MakeGraphMenu("AudioSpectrumColor", () => _audioSpectrumColor, c =>
+            {
+                _audioSpectrumColor = c;
+                AudioSpectrum.SetStyle(c, centerZero: false);
+            });
+
+            AudioScope.ContextMenu = MakeGraphMenu("AudioScopeColor", () => _audioScopeColor, c =>
+            {
+                _audioScopeColor = c;
+                AudioScope.WaveColor = c;
+            });
+
             // Водопад и осциллограф: только «Mouse Point Info»
             Waterfall.ContextMenu = MakePointInfoMenu();
             Scope.ContextMenu = MakePointInfoMenu();
@@ -1577,6 +1581,8 @@ namespace SdrWpf
             SpectrumQ.ShowPointInfo = _pointInfo;
             Waterfall.ShowPointInfo = _pointInfo;
             Scope.ShowPointInfo = _pointInfo;
+            AudioSpectrum.ShowPointInfo = _pointInfo;
+            AudioScope.ShowPointInfo = _pointInfo;
         }
 
         private ContextMenu MakeGraphMenu(string key, Func<SKColor> current, Action<SKColor> apply)
@@ -3634,6 +3640,8 @@ namespace SdrWpf
 
             // Цвета спектров (как в WinForms: [Spectrum] R,G,B)
             _spectrumColor = ParseSkColor(IniFile.Get("Spectrum", "FullSpectrumColor", ""), _spectrumColor);
+            _audioSpectrumColor = ParseSkColor(IniFile.Get("Spectrum", "AudioSpectrumColor", ""), _audioSpectrumColor);
+            _audioScopeColor = ParseSkColor(IniFile.Get("Spectrum", "AudioScopeColor", ""), _audioScopeColor);
             _iColor = ParseSkColor(IniFile.Get("Spectrum", "IChannelColor", ""), _iColor);
             _qColor = ParseSkColor(IniFile.Get("Spectrum", "QChannelColor", ""), _qColor);
 
@@ -3835,6 +3843,8 @@ namespace SdrWpf
             IniFile.Set("UI", "AudioScopeSens", _audioScopeSens);
 
             IniFile.Set("Spectrum", "FullSpectrumColor", $"{_spectrumColor.Red},{_spectrumColor.Green},{_spectrumColor.Blue}");
+            IniFile.Set("Spectrum", "AudioSpectrumColor", $"{_audioSpectrumColor.Red},{_audioSpectrumColor.Green},{_audioSpectrumColor.Blue}");
+            IniFile.Set("Spectrum", "AudioScopeColor", $"{_audioScopeColor.Red},{_audioScopeColor.Green},{_audioScopeColor.Blue}");
             IniFile.Set("Spectrum", "IChannelColor", $"{_iColor.Red},{_iColor.Green},{_iColor.Blue}");
             IniFile.Set("Spectrum", "QChannelColor", $"{_qColor.Red},{_qColor.Green},{_qColor.Blue}");
 
