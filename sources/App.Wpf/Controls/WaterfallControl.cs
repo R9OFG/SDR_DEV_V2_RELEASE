@@ -1,14 +1,3 @@
-﻿/*
- *  WaterfallControl.cs
- *  
- *  SDR_DEV_WPF
- *  Version: 2.0.0 beta
- *  Modified: 02-12-2026
- *  
- *  Autor: R9OFG.RU https://r9ofg.ru/
- *  
- */
-
 using System.Runtime.InteropServices;
 using SkiaSharp;
 using SkiaSharp.Views.Desktop;
@@ -48,8 +37,6 @@ namespace SdrWpf.Controls
         private float _mouseY;
         private int _lastPixelWidth;
         private int _lastPixelHeight;
-        private float _lastMinDb;
-        private float _lastMaxDb = 1f;
 
         private static readonly SKTypeface MonoTypeface =
             SKTypeface.FromFamilyName("Consolas") ?? SKTypeface.Default;
@@ -129,9 +116,6 @@ namespace SdrWpf.Controls
             float span = maxDb - minDb;
             if (span <= 0.01f) span = 1f;
 
-            _lastMinDb = minDb;
-            _lastMaxDb = maxDb;
-
             int n = db.Length;
 
             lock (_sync)
@@ -201,43 +185,6 @@ namespace SdrWpf.Controls
 
             double freq = ((double)mx / w - 0.5) * SampleRate;
 
-            int col = Math.Clamp((int)(mx / w * Cols), 0, Cols - 1);
-            int row = Math.Clamp((int)(my / h * Rows), 0, Rows - 1);
-
-            byte r, g, b;
-            float minDb, maxDb;
-
-            lock (_sync)
-            {
-                int o = row * RowBytes + col * 4;
-                b = _pixels[o + 0];
-                g = _pixels[o + 1];
-                r = _pixels[o + 2];
-                minDb = _lastMinDb;
-                maxDb = _lastMaxDb;
-            }
-
-            // ближайший цвет палитры → уровень
-            int best = 0;
-            int bestDist = int.MaxValue;
-
-            for (int i = 0; i < 256; i++)
-            {
-                SKColor c = _palette[i];
-                int dr = c.Red - r;
-                int dg = c.Green - g;
-                int db = c.Blue - b;
-                int dist = dr * dr + dg * dg + db * db;
-
-                if (dist < bestDist)
-                {
-                    bestDist = dist;
-                    best = i;
-                }
-            }
-
-            float level = minDb + best / 255f * (maxDb - minDb);
-
             using (var cursorPaint = new SKPaint
             {
                 Color = new SKColor(0x35, 0xD0, 0xA5, 170),
@@ -253,7 +200,8 @@ namespace SdrWpf.Controls
                 ? $"{freq:F0} Hz"
                 : $"{freq / 1000.0:+0.0;-0.0;0} kHz";
 
-            string text = $"Freq: {freqText}   Level: {level:F1} dB";
+            // На водопаде показываем только частоту (уровень тут — по цвету, неточно)
+            string text = $"Freq: {freqText}";
 
             using var textPaint = new SKPaint
             {

@@ -1,14 +1,3 @@
-﻿/*
- *  Loc.cs
- *  
- *  SDR_DEV_WPF
- *  Version: 2.0.0 beta
- *  Modified: 02-12-2026
- *  
- *  Autor: R9OFG.RU https://r9ofg.ru/
- *  
- */
-
 using System.ComponentModel;
 using System.Globalization;
 
@@ -63,6 +52,8 @@ namespace SdrWpf
                 "DigitColor" => ru ? "Цвет цифр…" : "Digit color…",
                 "BackColor" => ru ? "Цвет фона…" : "Background color…",
                 "GraphColor" => ru ? "Цвет графика…" : "Graph color…",
+                "ScopeTraceI" => ru ? "Цвет луча I…" : "Trace I color…",
+                "ScopeTraceQ" => ru ? "Цвет луча Q…" : "Trace Q color…",
                 "IqTitle" => "I / Q",
                 "Oscilloscope" => ru ? "ОСЦИЛЛОГРАФ" : "OSCILLOSCOPE",
                 "BottomPanel" => ru ? "ИНСТРУМЕНТЫ" : "TOOLS",
@@ -86,6 +77,7 @@ namespace SdrWpf
                 "DigitalLpf" => "Digital FIR LPF",
                 "SkinSection" => ru ? "ИНТЕРФЕЙС" : "INTERFACE",
                 "LoopWav" => ru ? "Зациклить воспроизведение" : "Loop playback",
+                "WavRemaining" => ru ? "осталось" : "left",
                 "WavTitle" => ru ? "Выбор WAV/IQ файла" : "Select WAV/IQ file",
                 "Skin" => ru ? "Скин" : "Skin",
                 "SkinDark" => ru ? "Тёмный" : "Dark",
@@ -174,7 +166,7 @@ namespace SdrWpf
                 "Copy" => ru ? "Копировать" : "Copy",
                 "Send" => ru ? "Отправить" : "Send",
                 "NotConnected" => ru ? "CAT не подключён" : "CAT is not connected",
-                "PointInfo" => "Mouse Point Info",
+                "PointInfo" => ru ? "Точка курсора" : "Mouse Point Info",
                 "CatTerminalTitle" => ru ? "SDR-DEV — терминал CAT" : "SDR-DEV — CAT terminal",
 
                 "Parameters" => ru ? "ПАРАМЕТРЫ" : "PARAMETERS",

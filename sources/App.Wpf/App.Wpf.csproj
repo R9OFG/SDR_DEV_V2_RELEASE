@@ -1,13 +1,3 @@
-<!--
-  App.Wpf.csproj
-
-  SDR_DEV_WPF
-  Version: 2.0.0 beta
-  Modified: 02-12-2026
-
-  Autor: R9OFG.RU https://r9ofg.ru/
--->
-
 <Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
@@ -19,10 +9,10 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <AssemblyName>SDR_DEV_WPF</AssemblyName>
     <RootNamespace>SdrWpf</RootNamespace>
-    <Version>2.0.0-beta</Version>
-    <InformationalVersion>2.0.0 beta</InformationalVersion>
+    <Version>2.0.1-beta</Version>
+    <InformationalVersion>2.0.1 beta</InformationalVersion>
     <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
-    <ApplicationIcon>Assets\sound-wave.ico</ApplicationIcon>
+    <ApplicationIcon>..\App\sound-wave.ico</ApplicationIcon>
   </PropertyGroup>
 
   <ItemGroup>
