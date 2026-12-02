@@ -106,7 +106,9 @@ namespace SdrWpf.Controls
         private bool _showPointInfo;
         private bool _hasMouse;
         private float _mouseX;
+        private float _mouseY;
         private int _lastPixelWidth;
+        private int _lastPixelHeight;
         private string _markerText = "";
         private int _markerIdx = -1;
         private long _markerStamp;
@@ -139,8 +141,12 @@ namespace SdrWpf.Controls
         {
             if (_lastPixelWidth <= 0 || ActualWidth <= 0) return;
 
-            double scale = _lastPixelWidth / ActualWidth;
-            _mouseX = (float)(e.GetPosition(this).X * scale);
+            double scaleX = _lastPixelWidth / Math.Max(1.0, ActualWidth);
+            double scaleY = _lastPixelHeight / Math.Max(1.0, ActualHeight);
+
+            var p = e.GetPosition(this);
+            _mouseX = (float)(p.X * scaleX);
+            _mouseY = (float)(p.Y * scaleY);
             _hasMouse = true;
             _markerStamp = 0;
 
@@ -396,11 +402,13 @@ namespace SdrWpf.Controls
                       6, h - 5, statPaint);
 
             _lastPixelWidth = w;
+            _lastPixelHeight = h;
 
             // ---- Инфо под курсором (Mouse Point Info) ----
             if (_showPointInfo && _hasMouse)
             {
                 float mx = Math.Clamp(_mouseX, 0, w);
+                float my = Math.Clamp(_mouseY, 0, h);
 
                 int idx = (int)Math.Round(mx / w * (visible - 1));
                 idx = Math.Clamp(idx, 0, visible - 1);
@@ -434,6 +442,7 @@ namespace SdrWpf.Controls
                 })
                 {
                     canvas.DrawLine(mx, 0, mx, h, cursorPaint);
+                    canvas.DrawLine(0, my, w, my, cursorPaint);
                 }
 
                 using var infoPaint = new SKPaint

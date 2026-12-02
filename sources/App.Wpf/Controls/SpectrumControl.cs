@@ -1,14 +1,3 @@
-﻿/*
- *  SpectrumControl.cs
- *  
- *  SDR_DEV_WPF
- *  Version: 2.0.0 beta
- *  Modified: 02-12-2026
- *  
- *  Autor: R9OFG.RU https://r9ofg.ru/
- *  
- */
-
 using SkiaSharp;
 using SkiaSharp.Views.Desktop;
 using SkiaSharp.Views.WPF;
@@ -516,6 +505,8 @@ namespace SdrWpf.Controls
                 idx = Math.Clamp(idx, 0, n - 1);
                 float level = data[idx];
 
+                float my = Math.Clamp(_mouseY, 0, h);
+
                 using (var cursorPaint = new SKPaint
                 {
                     Color = new SKColor(0x35, 0xD0, 0xA5, 170),
@@ -525,6 +516,7 @@ namespace SdrWpf.Controls
                 })
                 {
                     canvas.DrawLine(mx, 0, mx, h, cursorPaint);
+                    canvas.DrawLine(0, my, w, my, cursorPaint);
                 }
 
                 string freqText = Math.Abs(freq) < 1000
