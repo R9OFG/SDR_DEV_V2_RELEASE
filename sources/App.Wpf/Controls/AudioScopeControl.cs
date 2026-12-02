@@ -1,14 +1,3 @@
-﻿/*
- *  AudioScopeControl.cs
- *  
- *  SDR_DEV_WPF
- *  Version: 2.0.0 beta
- *  Modified: 02-12-2026
- *  
- *  Autor: R9OFG.RU https://r9ofg.ru/
- *  
- */
-
 using SkiaSharp;
 using SkiaSharp.Views.Desktop;
 using SkiaSharp.Views.WPF;
@@ -36,12 +25,68 @@ namespace SdrWpf.Controls
         private static readonly SKColor BgColor = new(0x08, 0x0A, 0x0E);
         private static readonly SKColor GridColor = new(0x1C, 0x22, 0x2E);
         private static readonly SKColor CenterColor = new(0x50, 0x58, 0x66);
-        private static readonly SKColor WaveColor = new(0x00, 0xE5, 0xFF);
+        private static readonly SKColor DefaultWaveColor = new(0x00, 0xE5, 0xFF);
         private static readonly SKColor TextColor = new(0x9A, 0xA4, 0xB4);
+
+        private SKColor _waveColor = DefaultWaveColor;
+        private bool _showPointInfo;
+        private bool _hasMouse;
+        private float _mouseX;
+        private float _mouseY;
+        private int _lastPixelWidth;
+        private int _lastPixelHeight;
 
         public AudioScopeControl()
         {
             PaintSurface += OnPaint;
+            MouseMove += OnMouseMove;
+            MouseLeave += OnMouseLeave;
+        }
+
+        /// <summary>Цвет луча осциллограммы.</summary>
+        public SKColor WaveColor
+        {
+            get => _waveColor;
+            set
+            {
+                if (_waveColor == value) return;
+                _waveColor = value;
+                InvalidateVisual();
+            }
+        }
+
+        public void SetStyle(SKColor color) => WaveColor = color;
+
+        public bool ShowPointInfo
+        {
+            get => _showPointInfo;
+            set
+            {
+                if (_showPointInfo == value) return;
+                _showPointInfo = value;
+                InvalidateVisual();
+            }
+        }
+
+        private void OnMouseMove(object sender, System.Windows.Input.MouseEventArgs e)
+        {
+            if (_lastPixelWidth <= 0 || ActualWidth <= 0) return;
+
+            double scaleX = _lastPixelWidth / ActualWidth;
+            double scaleY = _lastPixelHeight / Math.Max(1.0, ActualHeight);
+
+            var p = e.GetPosition(this);
+            _mouseX = (float)(p.X * scaleX);
+            _mouseY = (float)(p.Y * scaleY);
+            _hasMouse = true;
+
+            if (_showPointInfo) InvalidateVisual();
+        }
+
+        private void OnMouseLeave(object sender, System.Windows.Input.MouseEventArgs e)
+        {
+            _hasMouse = false;
+            if (_showPointInfo) InvalidateVisual();
         }
 
         public double SampleRate
@@ -127,6 +172,9 @@ namespace SdrWpf.Controls
             int h = e.Info.Height;
             if (w <= 1 || h <= 1) return;
 
+            _lastPixelWidth = w;
+            _lastPixelHeight = h;
+
             int visible = (int)Math.Clamp(Math.Round(_sampleRate * _timePerDivMs * 10.0 / 1000.0),
                                           32, BufferSize);
 
@@ -203,7 +251,7 @@ namespace SdrWpf.Controls
 
             using var wavePaint = new SKPaint
             {
-                Color = WaveColor,
+                Color = _waveColor,
                 StrokeWidth = 1.2f,
                 IsAntialias = true,
                 Style = SKPaintStyle.Stroke
@@ -214,6 +262,50 @@ namespace SdrWpf.Controls
                 ? $"{_timePerDivMs * 1000.0:F0} µs/div"
                 : $"{_timePerDivMs:F2} ms/div";
             canvas.DrawText(time, 6, h - 6, textPaint);
+
+            // ---- Инфо под курсором (Mouse Point Info) ----
+            if (_showPointInfo && _hasMouse)
+            {
+                float mx = Math.Clamp(_mouseX, 0, w);
+                float my = Math.Clamp(_mouseY, 0, h);
+
+                int idx = (int)Math.Round((double)mx / w * (visible - 1));
+                idx = Math.Clamp(idx, 0, visible - 1);
+
+                float amp = _view[idx];
+                double tMs = (double)idx / _sampleRate * 1000.0;
+
+                using (var cursorPaint = new SKPaint
+                {
+                    Color = new SKColor(0x35, 0xD0, 0xA5, 170),
+                    StrokeWidth = 1,
+                    IsAntialias = true,
+                    PathEffect = SKPathEffect.CreateDash(new[] { 4f, 3f }, 0)
+                })
+                {
+                    canvas.DrawLine(mx, 0, mx, h, cursorPaint);
+                }
+
+                // Фиксированная ширина полей — метка не дёргается при смене значений
+                string text = "t = " + tMs.ToString("F2", System.Globalization.CultureInfo.InvariantCulture).PadLeft(8)
+                            + " ms   A = " + amp.ToString("F3", System.Globalization.CultureInfo.InvariantCulture).PadLeft(7);
+
+                using var pointPaint = new SKPaint
+                {
+                    Color = new SKColor(0xDE, 0xE4, 0xEF),
+                    TextSize = 10,
+                    IsAntialias = true,
+                    Typeface = SKTypeface.FromFamilyName("Consolas") ?? SKTypeface.Default
+                };
+
+                float tw = pointPaint.MeasureText(text);
+                float bx = Math.Clamp(mx + 12f, 4f, Math.Max(4f, w - tw - 4f));
+                float by = Math.Clamp(my - 18f, 14f, h - 6f);
+
+                using var bg = new SKPaint { Color = new SKColor(0, 0, 0, 140), IsAntialias = true };
+                canvas.DrawRoundRect(new SKRect(bx - 2.5f, by - 12f, bx + tw + 2.5f, by + 2f), 2.5f, 2.5f, bg);
+                canvas.DrawText(text, bx, by, pointPaint);
+            }
         }
     }
 }
