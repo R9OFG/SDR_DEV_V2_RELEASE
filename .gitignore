@@ -1,0 +1,19 @@
+# Сборка .NET
+bin/
+obj/
+.vs/
+*.user
+*.suo
+*.pdb
+
+# Файлы времени выполнения приложения
+SDR_DEV_WPF.ini
+SDR_DEV_WPF_error.log
+*.log
+
+# Сборка прошивки
+sources/Firmware/build/
+
+# Системные файлы
+Thumbs.db
+desktop.ini

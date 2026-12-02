@@ -1,0 +1,631 @@
+﻿/*
+ *  SpectrumControl.cs
+ *  
+ *  SDR_DEV_WPF
+ *  Version: 2.0.0 beta
+ *  Modified: 02-12-2026
+ *  
+ *  Autor: R9OFG.RU https://r9ofg.ru/
+ *  
+ */
+
+using SkiaSharp;
+using SkiaSharp.Views.Desktop;
+using SkiaSharp.Views.WPF;
+using System.Windows.Input;
+
+namespace SdrWpf.Controls
+{
+    /// <summary>
+    /// Спектр (комплексный или одного канала) на SkiaSharp.
+    /// Отрисовка повторяет проверенную WinForms-версию:
+    /// ComplexSpectrumView — линейная шкала частоты,
+    /// RealIQSpectrumView — логарифмическая шкала от 30 Гц до Fs/2.
+    /// </summary>
+    public class SpectrumControl : SKElement
+    {
+        private readonly object _sync = new();
+
+        private float[]? _data;
+        private double _sampleRate = 48000;
+        private float _refDb = 0f;
+        private float _rangeDb = 100f;
+        private double _maxFrequencyHz;
+        private bool _showAudioPassband;
+        private double _audioPassLo;
+        private double _audioPassHi;
+        private bool _centerZero = true;
+        private bool _logAxis;
+        private SKColor _lineColor = new SKColor(0x35, 0xD0, 0xA5);
+
+        private int _lastPixelWidth;
+        private int _lastPixelHeight;
+
+        private string _info = "";
+        private bool _showDemodBand;
+        private bool _fillEnabled = true;
+
+        private bool _showPointInfo;
+        private bool _hasMouse;
+        private float _mouseX;
+        private float _mouseY;
+        private double _demodCenterHz;
+        private double _demodBandwidthHz = 2700;
+        private int _demodType; // 0=LSB, 1=USB, 2=AM, 3=FM, 4=CW
+
+        private static readonly SKTypeface MonoTypeface =
+            SKTypeface.FromFamilyName("Consolas", SKFontStyle.Bold)
+            ?? SKTypeface.FromFamilyName("Courier New", SKFontStyle.Bold)
+            ?? SKTypeface.Default;
+
+        /// <summary>Клик по графику: возвращает частоту в Гц относительно центра.</summary>
+        public event Action<double>? FrequencyPicked;
+
+        /// <summary>Колесо мыши по графику с полосой демодуляции: новое положение центра.</summary>
+        public event Action<double>? DemodCenterChanged;
+
+        private static readonly SKColor BgColor = new SKColor(0x00, 0x00, 0x00);
+        private static readonly SKColor TextColor = new SKColor(0xD0, 0xD6, 0xE2);
+        private static readonly SKColor GridColor = new SKColor(255, 255, 255, 40);
+        private static readonly SKColor NoSignalColor = new SKColor(0x6B, 0x74, 0x88);
+
+        private const double LogFreqMin = 30.0;
+
+        public SpectrumControl()
+        {
+            PaintSurface += OnPaint;
+            MouseLeftButtonDown += OnMouseDown;
+            MouseWheel += OnWheel;
+            MouseMove += OnMouseMove;
+            MouseLeave += OnMouseLeave;
+        }
+
+        /// <summary>Показывать частоту/уровень под курсором.</summary>
+        public bool ShowPointInfo
+        {
+            get => _showPointInfo;
+            set
+            {
+                if (_showPointInfo == value) return;
+                _showPointInfo = value;
+                InvalidateVisual();
+            }
+        }
+
+        private void OnMouseMove(object sender, MouseEventArgs e)
+        {
+            if (_lastPixelWidth <= 0 || ActualWidth <= 0) return;
+
+            double scaleX = _lastPixelWidth / ActualWidth;
+            double scaleY = _lastPixelHeight / Math.Max(1.0, ActualHeight);
+
+            var p = e.GetPosition(this);
+            _mouseX = (float)(p.X * scaleX);
+            _mouseY = (float)(p.Y * scaleY);
+            _hasMouse = true;
+
+            if (_showPointInfo) InvalidateVisual();
+        }
+
+        private void OnMouseLeave(object sender, MouseEventArgs e)
+        {
+            _hasMouse = false;
+            if (_showPointInfo) InvalidateVisual();
+        }
+
+        public void SetData(float[] data, double sampleRate, float refDb, float rangeDb)
+        {
+            lock (_sync)
+            {
+                _data = data;
+                _sampleRate = sampleRate > 0 ? sampleRate : 48000;
+                _refDb = refDb;
+                _rangeDb = rangeDb > 1 ? rangeDb : 100;
+            }
+            InvalidateVisual();
+        }
+
+        public void SetStyle(SKColor lineColor, bool centerZero, bool logAxis = false)
+        {
+            _lineColor = lineColor;
+            _centerZero = centerZero;
+            _logAxis = logAxis;
+        }
+
+        /// <summary>Ограничить ось частоты (0 — полный диапазон 0…Fs/2).</summary>
+        public void SetFrequencySpan(double maxHz)
+        {
+            _maxFrequencyHz = maxHz > 0 ? maxHz : 0;
+            InvalidateVisual();
+        }
+
+        /// <summary>Подсветка полосы пропускания для аудио-спектра.</summary>
+        public void SetAudioPassband(bool show, double lowHz, double highHz)
+        {
+            _showAudioPassband = show;
+            _audioPassLo = lowHz;
+            _audioPassHi = highHz;
+            InvalidateVisual();
+        }
+
+        /// <summary>Текст в правом верхнем углу (например, пик/SNR/полоса).</summary>
+        public void SetInfo(string text)
+        {
+            text ??= "";
+            if (_info == text) return;
+            _info = text;
+            InvalidateVisual();
+        }
+
+        /// <summary>Заливка под графиком спектра.</summary>
+        public bool FillEnabled
+        {
+            get => _fillEnabled;
+            set
+            {
+                if (_fillEnabled == value) return;
+                _fillEnabled = value;
+                InvalidateVisual();
+            }
+        }
+
+        /// <summary>Полоса демодуляции на комплексном спектре.</summary>
+        public void SetDemodBand(bool show, double centerHz, double bandwidthHz, int type)
+        {
+            _showDemodBand = show;
+            _demodCenterHz = centerHz;
+            _demodBandwidthHz = bandwidthHz;
+            _demodType = type;
+            InvalidateVisual();
+        }
+
+        private void OnPaint(object? sender, SKPaintSurfaceEventArgs e)
+        {
+            var canvas = e.Surface.Canvas;
+            canvas.Clear(BgColor);
+
+            int w = e.Info.Width;
+            int h = e.Info.Height;
+            if (w <= 1 || h <= 1) return;
+
+            _lastPixelWidth = w;
+            _lastPixelHeight = h;
+
+            float refDb, rangeDb;
+            float[]? data;
+            double fs;
+            bool centerZero, logAxis;
+            SKColor lineColor;
+
+            lock (_sync)
+            {
+                refDb = _refDb;
+                rangeDb = _rangeDb > 1 ? _rangeDb : 100f;
+                data = _data;
+                fs = _sampleRate;
+                centerZero = _centerZero;
+                logAxis = _logAxis;
+                lineColor = _lineColor;
+            }
+
+            if (data == null || data.Length < 2)
+            {
+                using var np = new SKPaint { Color = NoSignalColor, TextSize = 11, IsAntialias = true };
+                const string txt = "no signal";
+                DrawTextOnBackdrop(canvas, txt, w / 2f, h / 2f, np, centered: true);
+                return;
+            }
+
+            int n = data.Length;
+            float yScale = h / rangeDb;
+
+            double halfFs = fs / 2.0;
+            double maxFreq = _maxFrequencyHz > 0
+                ? Math.Min(_maxFrequencyHz, halfFs)
+                : halfFs;
+            if (maxFreq <= 0) maxFreq = halfFs;
+            double binHz = fs / (2.0 * (n - 1));
+
+            double logMin = Math.Log10(LogFreqMin);
+            double logMax = Math.Log10(Math.Max(LogFreqMin, fs / 2.0));
+
+            // ---- Спектр ----
+            using var linePath = new SKPath();
+
+            for (int i = 0; i < n; i++)
+            {
+                float x;
+
+                if (!centerZero && logAxis)
+                {
+                    // Логарифмическая шкала: 30 Гц … Fs/2
+                    double freq = i * binHz;
+
+                    x = freq >= LogFreqMin
+                        ? (float)((Math.Log10(freq) - logMin) / (logMax - logMin) * w)
+                        : 0f;
+                }
+                else if (!centerZero)
+                {
+                    double freq = i * binHz;
+                    if (freq > maxFreq) break;
+                    x = (float)(freq / maxFreq * w);
+                }
+                else
+                {
+                    x = (float)i / (n - 1) * w;
+                }
+
+                float y = h - (data[i] - (refDb - rangeDb)) * yScale;
+                if (y < 0) y = 0;
+                if (y > h - 1) y = h - 1;
+
+                if (i == 0) linePath.MoveTo(x, y);
+                else linePath.LineTo(x, y);
+            }
+
+            // Заливка под спектр с вертикальным градиентом
+            if (_fillEnabled)
+            {
+                using var fillPath = new SKPath(linePath);
+                fillPath.LineTo(w, h);
+                fillPath.LineTo(0, h);
+                fillPath.Close();
+
+                using var shader = SKShader.CreateLinearGradient(
+                    new SKPoint(0, 0),
+                    new SKPoint(0, h),
+                    new[] { lineColor.WithAlpha(200), lineColor.WithAlpha(80) },
+                    new[] { 0f, 1f },
+                    SKShaderTileMode.Clamp);
+
+                using var fillPaint = new SKPaint { Shader = shader, IsAntialias = true };
+                canvas.DrawPath(fillPath, fillPaint);
+            }
+
+            // Линия спектра поверх заливки
+            using var linePaint = new SKPaint
+            {
+                Color = lineColor,
+                StrokeWidth = 1f,
+                IsAntialias = true,
+                Style = SKPaintStyle.Stroke
+            };
+            canvas.DrawPath(linePath, linePaint);
+
+            // ---- Сетка и подписи ----
+            using var gridPaint = new SKPaint { Color = GridColor, StrokeWidth = 1, IsAntialias = false };
+            using var textPaint = new SKPaint { Color = TextColor, TextSize = 10, IsAntialias = true };
+
+            // Горизонтальные линии: каждые 20 дБ
+            for (int db = (int)(refDb - rangeDb); db <= (int)refDb; db += 20)
+            {
+                float y = h - (db - (refDb - rangeDb)) * yScale;
+                canvas.DrawLine(0, y, w, y, gridPaint);
+                DrawTextOnBackdrop(canvas, $"{db} dB", 2, y - 2, textPaint);
+            }
+
+            if (centerZero)
+            {
+                // Вертикали каждые 5 кГц, ноль в центре
+                double centerHalfFs = fs / 2.0;
+                double step = fs <= 96000.0 ? 5000.0 : 10000.0;
+
+                double start = Math.Floor(-centerHalfFs / step) * step;
+                for (double f = start; f <= centerHalfFs + 0.1; f += step)
+                {
+                    float x = (float)(f / fs * w + w / 2.0);
+                    if (x < -1 || x > w + 1) continue;
+
+                    canvas.DrawLine(x, 0, x, h, gridPaint);
+
+                    string label = Math.Abs(f) < 1e-6 ? "0"
+                                 : f > 0 ? $"+{f / 1000:F0}k" : $"{f / 1000:F0}k";
+                    DrawTextOnBackdrop(canvas, label, x, h - 3, textPaint, centered: true);
+                }
+            }
+            else if (logAxis)
+            {
+                // Логарифмические подписи 1/2/5 × 10^n (как в RealIQSpectrumView)
+                double logFreqMax = Math.Max(LogFreqMin, fs / 2.0);
+                double[] baseSteps = { 1, 2, 5 };
+                double decade = 10.0;
+
+                while (decade <= logFreqMax * 10)
+                {
+                    foreach (double step in baseSteps)
+                    {
+                        double freq = step * decade;
+                        if (freq < LogFreqMin || freq > logFreqMax) continue;
+
+                        string label = freq >= 1000
+                            ? $"{freq / 1000:F0}k"
+                            : $"{(int)freq}";
+
+                        float x = (float)((Math.Log10(freq) - logMin) / (logMax - logMin) * w);
+
+                        // Вертикальная сетка по меткам частот (как на комплексном спектре)
+                        canvas.DrawLine(x, 0, x, h, gridPaint);
+
+                        DrawTextOnBackdrop(canvas, label, x, h - 3, textPaint, centered: true);
+                    }
+                    decade *= 10.0;
+                }
+            }
+            else
+            {
+                // Линейные подписи 0…выбранный максимум
+                double step = maxFreq <= 10000.0 ? 1000.0 : 5000.0;
+
+                for (double f = 0; f <= maxFreq + 0.1; f += step)
+                {
+                    float x = (float)(f / maxFreq * w);
+                    if (x < -1 || x > w + 1) continue;
+
+                    canvas.DrawLine(x, 0, x, h, gridPaint);
+
+                    string label = $"{f / 1000:F0}k";
+                    DrawTextOnBackdrop(canvas, label, x, h - 3, textPaint, centered: true);
+                }
+            }
+
+            // ---- Подсветка полосы пропускания аудио ----
+            if (!centerZero && _showAudioPassband && maxFreq > 0)
+            {
+                double lo = Math.Clamp(_audioPassLo, 0, maxFreq);
+                double hi = Math.Clamp(_audioPassHi, 0, maxFreq);
+                if (hi > lo)
+                {
+                    float x1 = (float)(lo / maxFreq * w);
+                    float x2 = (float)(hi / maxFreq * w);
+
+                    using var passFill = new SKPaint
+                    {
+                        Color = new SKColor(0xFF, 0xD2, 0x3F, 28),
+                        Style = SKPaintStyle.Fill
+                    };
+                    canvas.DrawRect(SKRect.Create(x1, 0, x2 - x1, h), passFill);
+
+                    using var passEdge = new SKPaint
+                    {
+                        Color = new SKColor(0xFF, 0xD2, 0x3F, 150),
+                        StrokeWidth = 1,
+                        IsAntialias = true
+                    };
+                    canvas.DrawLine(x1, 0, x1, h, passEdge);
+                    canvas.DrawLine(x2, 0, x2, h, passEdge);
+                }
+            }
+
+            // ---- Полоса демодуляции (только комплексный спектр, как в WinForms) ----
+            if (centerZero && _showDemodBand)
+            {
+                double left, right;
+
+                switch (_demodType)
+                {
+                    case 2: // AM
+                    case 3: // FM
+                        left = _demodCenterHz - _demodBandwidthHz / 2.0;
+                        right = _demodCenterHz + _demodBandwidthHz / 2.0;
+                        break;
+                    case 1: // USB
+                    case 4: // CW
+                        left = _demodCenterHz;
+                        right = _demodCenterHz + _demodBandwidthHz;
+                        break;
+                    case 0: // LSB
+                        left = _demodCenterHz - _demodBandwidthHz;
+                        right = _demodCenterHz;
+                        break;
+                    default:
+                        left = _demodCenterHz - _demodBandwidthHz / 2.0;
+                        right = _demodCenterHz + _demodBandwidthHz / 2.0;
+                        break;
+                }
+
+                float xL = (float)(left / fs * w + w / 2.0);
+                float xR = (float)(right / fs * w + w / 2.0);
+                if (xL < 0) xL = 0;
+                if (xR > w) xR = w;
+
+                if (xR > xL)
+                {
+                    using var bandPaint = new SKPaint
+                    {
+                        Color = new SKColor(0x32, 0xCD, 0x32, 40),
+                        IsAntialias = false
+                    };
+                    canvas.DrawRect(new SKRect(xL, 0, xR, h), bandPaint);
+
+                    using var borderPaint = new SKPaint
+                    {
+                        Color = new SKColor(0x32, 0xCD, 0x32),
+                        StrokeWidth = 1.5f,
+                        IsAntialias = true
+                    };
+                    canvas.DrawLine(xL, 0, xL, h, borderPaint);
+                    canvas.DrawLine(xR, 0, xR, h, borderPaint);
+                }
+
+                float xC = (float)(_demodCenterHz / fs * w + w / 2.0);
+                using var centerPaint = new SKPaint
+                {
+                    Color = SKColors.Yellow,
+                    StrokeWidth = 2f,
+                    IsAntialias = true
+                };
+                canvas.DrawLine(xC, 0, xC, h, centerPaint);
+            }
+
+            // ---- Информация в правом верхнем углу (пик/SNR/полоса) ----
+            if (!string.IsNullOrEmpty(_info))
+            {
+                using var infoPaint = new SKPaint
+                {
+                    Color = new SKColor(0xDE, 0xE4, 0xEF),
+                    TextSize = 10,
+                    IsAntialias = true,
+                    Typeface = MonoTypeface
+                };
+
+                string[] lines = _info.Split('\n');
+                float lineH = 13f;
+                float maxW = 0;
+
+                foreach (string line in lines)
+                    maxW = Math.Max(maxW, infoPaint.MeasureText(line));
+
+                float bx = w - maxW - 12;
+                float by = 4;
+
+                using var shadowPaint = new SKPaint { Color = new SKColor(0, 0, 0, 180), IsAntialias = false };
+                canvas.DrawRect(new SKRect(bx - 4, by, bx + maxW + 4, by + lines.Length * lineH + 2), shadowPaint);
+
+                for (int i = 0; i < lines.Length; i++)
+                    canvas.DrawText(lines[i], bx, by + 11 + i * lineH, infoPaint);
+            }
+
+            // ---- Инфо под курсором (Mouse Point Info) ----
+            if (_showPointInfo && _hasMouse)
+            {
+                float mx = _mouseX;
+                if (mx < 0) mx = 0;
+                if (mx > w) mx = w;
+
+                double freq;
+                int idx;
+
+                if (centerZero)
+                {
+                    freq = ((double)mx / w - 0.5) * fs;
+                    idx = (int)Math.Round((double)mx / w * (n - 1));
+                }
+                else if (logAxis)
+                {
+                    double lf = (double)mx / w * (logMax - logMin) + logMin;
+                    freq = Math.Pow(10.0, lf);
+                    idx = (int)Math.Round(freq / (fs / (n * 2.0)));
+                }
+                else
+                {
+                    freq = (double)mx / w * fs / 2.0;
+                    idx = (int)Math.Round((double)mx / w * (n - 1));
+                }
+
+                idx = Math.Clamp(idx, 0, n - 1);
+                float level = data[idx];
+
+                using (var cursorPaint = new SKPaint
+                {
+                    Color = new SKColor(0x35, 0xD0, 0xA5, 170),
+                    StrokeWidth = 1,
+                    IsAntialias = true,
+                    PathEffect = SKPathEffect.CreateDash(new[] { 4f, 3f }, 0)
+                })
+                {
+                    canvas.DrawLine(mx, 0, mx, h, cursorPaint);
+                }
+
+                string freqText = Math.Abs(freq) < 1000
+                    ? $"{freq:F0} Hz"
+                    : $"{freq / 1000.0:+0.0;-0.0;0} kHz";
+
+                string text = $"Freq: {freqText}   Level: {level:F1} dB";
+
+                using var pointPaint = new SKPaint
+                {
+                    Color = new SKColor(0xDE, 0xE4, 0xEF),
+                    TextSize = 10,
+                    IsAntialias = true,
+                    Typeface = MonoTypeface
+                };
+
+                float textW = pointPaint.MeasureText(text);
+                float bx2 = Math.Clamp(mx + 12f, 4f, Math.Max(4f, w - textW - 4f));
+                float by2 = Math.Clamp(_mouseY - 18f, 14f, h - 6f);
+
+                DrawTextOnBackdrop(canvas, text, bx2, by2, pointPaint);
+            }
+        }
+
+        // Текст на полупрозрачной подложке, чтобы читался поверх спектра
+        private static void DrawTextOnBackdrop(SKCanvas canvas, string text, float x, float baseline, SKPaint paint, bool centered = false)
+        {
+            float tw = paint.MeasureText(text);
+            float left = centered ? x - tw / 2f : x;
+            float top = baseline - paint.TextSize;
+
+            using var bg = new SKPaint { Color = new SKColor(0, 0, 0, 120), IsAntialias = true };
+            canvas.DrawRoundRect(new SKRect(left - 2.5f, top - 1, left + tw + 2.5f, baseline + 2), 2.5f, 2.5f, bg);
+            canvas.DrawText(text, left, baseline, paint);
+        }
+
+        private void OnMouseDown(object sender, MouseButtonEventArgs e)
+        {
+            if (_lastPixelWidth <= 0 || ActualWidth <= 0) return;
+
+            double scale = _lastPixelWidth / ActualWidth;
+            double x = e.GetPosition(this).X * scale;
+
+            if (x < 0 || x > _lastPixelWidth) return;
+
+            double fs;
+            bool centerZero, logAxis;
+            lock (_sync)
+            {
+                fs = _sampleRate;
+                centerZero = _centerZero;
+                logAxis = _logAxis;
+            }
+
+            double f;
+
+            if (!centerZero && logAxis)
+            {
+                double logMin = Math.Log10(LogFreqMin);
+                double logMax = Math.Log10(Math.Max(LogFreqMin, fs / 2.0));
+                double logFreq = x / _lastPixelWidth * (logMax - logMin) + logMin;
+                f = Math.Pow(10.0, logFreq);
+                f = Math.Clamp(f, LogFreqMin, fs / 2.0);
+            }
+            else if (centerZero)
+            {
+                f = (x / _lastPixelWidth - 0.5) * fs;
+            }
+            else
+            {
+                f = x / _lastPixelWidth * (fs / 2.0);
+            }
+
+            FrequencyPicked?.Invoke(f);
+        }
+
+        private void OnWheel(object sender, MouseWheelEventArgs e)
+        {
+            if (!_showDemodBand) return;
+
+            double fs;
+            bool centerZero;
+            lock (_sync)
+            {
+                fs = _sampleRate;
+                centerZero = _centerZero;
+            }
+
+            if (!centerZero) return;
+
+            double step = (Keyboard.Modifiers & ModifierKeys.Control) != 0 ? 500.0 : 100.0;
+            double delta = e.Delta > 0 ? step : -step;
+
+            double center = Math.Clamp(_demodCenterHz + delta, -fs / 2.0, fs / 2.0);
+            if (Math.Abs(center - _demodCenterHz) < 0.01) return;
+
+            _demodCenterHz = center;
+            InvalidateVisual();
+
+            DemodCenterChanged?.Invoke(center);
+            e.Handled = true;
+        }
+    }
+}

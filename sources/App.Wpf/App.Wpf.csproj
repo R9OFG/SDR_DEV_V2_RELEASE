@@ -1,0 +1,58 @@
+<!--
+  App.Wpf.csproj
+
+  SDR_DEV_WPF
+  Version: 2.0.0 beta
+  Modified: 02-12-2026
+
+  Autor: R9OFG.RU https://r9ofg.ru/
+-->
+
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <UseWindowsForms>true</UseWindowsForms>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AssemblyName>SDR_DEV_WPF</AssemblyName>
+    <RootNamespace>SdrWpf</RootNamespace>
+    <Version>2.0.0-beta</Version>
+    <InformationalVersion>2.0.0 beta</InformationalVersion>
+    <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
+    <ApplicationIcon>Assets\sound-wave.ico</ApplicationIcon>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="SkiaSharp.Views.WPF" Version="2.88.8" />
+  </ItemGroup>
+
+  <!-- Шрифты DSEG7 (SIL OFL 1.1) кладём рядом с exe -->
+  <ItemGroup>
+    <EmbeddedResource Include="Fonts\DSEG7Classic-Bold.ttf" />
+    <EmbeddedResource Include="Fonts\DSEG7Modern-Bold.ttf" />
+    <EmbeddedResource Include="Fonts\Segment7.otf" />
+    <None Update="Fonts\*.ttf">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </None>
+    <None Update="Fonts\*.otf">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </None>
+    <None Update="Fonts\*.txt">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </None>
+  </ItemGroup>
+
+  <!-- System.Windows.Forms нужен только для ColorDialog: убираем его implicit usings -->
+  <ItemGroup>
+    <Using Remove="System.Windows.Forms" />
+    <Using Remove="System.Drawing" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Sdr.Core\Sdr.Core.csproj" />
+  </ItemGroup>
+
+</Project>
