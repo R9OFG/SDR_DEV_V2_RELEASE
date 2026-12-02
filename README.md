@@ -139,3 +139,7 @@ DOCS/            схема, Gerber, BOM, документация и карти
 
 Исходники приложения — по лицензии [MIT](LICENSE).  
 Сторонние библиотеки (STM32 HAL, CMSIS, TinyUSB, NAudio, MathNet, SkiaSharp) сохраняют свои лицензии.
+
+---
+
+**Сайт автора:** [r9ofg.ru](https://r9ofg.ru/)
