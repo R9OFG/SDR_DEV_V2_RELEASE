@@ -77,7 +77,6 @@ WPF-клиент на .NET 8 с графикой SkiaSharp: водопад, сп
 - [Gerber-архив](DOCS/Gerber/SDR_DEV_Board_STM32H723ZGT6_1_gerber.zip)
 - [BOM](DOCS/BOM_SDR_DEV_Board_STM32H723ZGT6_1.xls)
 - [Сервисный протокол](DOCS/SERVICE_PROTOCOL.md)
-- [CAT TS-2000](DOCS/CAT_TS2000.txt)
 - [Руководство пользователя](DOCS/SDR_DEV_USER.txt)
 - [История изменений](DOCS/update_info.txt)
 - [Картинки](DOCS/images)
