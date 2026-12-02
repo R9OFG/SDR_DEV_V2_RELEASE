@@ -102,7 +102,7 @@ DOCS/
 ## Лицензия
 
 Проект распространяется по лицензии [MIT](LICENSE), Copyright (c) 2026 R9OFG.  
-Сторонние библиотеки (STM32 HAL, CMSIS, TinyUSB, NAudio, MathNet, SkiaSharp) сохраняют свои лицензии.
+Сторонние библиотеки (STM32 HAL, CMSIS, CMSIS-DSP, TinyUSB, NAudio, MathNet, SkiaSharp) сохраняют свои лицензии.
 
 ---
 
