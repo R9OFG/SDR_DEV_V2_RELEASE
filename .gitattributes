@@ -1,0 +1,16 @@
+* text=auto
+*.cs text
+*.xaml text
+*.csproj text
+*.c text
+*.h text
+*.md text
+*.ps1 text
+*.hex text eol=crlf
+*.bin binary
+*.png binary
+*.jpg binary
+*.pdf binary
+*.zip binary
+*.xls binary
+*.ico binary

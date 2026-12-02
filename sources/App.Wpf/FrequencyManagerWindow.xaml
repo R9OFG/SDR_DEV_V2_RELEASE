@@ -1,0 +1,233 @@
+<!--
+  FrequencyManagerWindow.xaml
+
+  SDR_DEV_WPF
+  Version: 2.0.0 beta
+  Modified: 02-12-2026
+
+  Autor: R9OFG.RU https://r9ofg.ru/
+-->
+
+<Window x:Class="SdrWpf.FrequencyManagerWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:loc="clr-namespace:SdrWpf"
+        Title="{Binding [FreqManager], Source={x:Static loc:Loc.Instance}}"
+        Width="940" Height="620" MinWidth="720" MinHeight="420"
+        Background="{DynamicResource BgBrush}"
+        Foreground="{DynamicResource TextBrush}"
+        FontFamily="Segoe UI"
+        WindowStartupLocation="CenterOwner"
+        ShowInTaskbar="False">
+
+    <Window.Resources>
+        <Style TargetType="DataGrid">
+            <Setter Property="Background" Value="{DynamicResource PanelAltBrush}"/>
+            <Setter Property="Foreground" Value="{DynamicResource TextBrush}"/>
+            <Setter Property="BorderBrush" Value="{DynamicResource BorderBrush}"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="RowBackground" Value="Transparent"/>
+            <Setter Property="GridLinesVisibility" Value="None"/>
+            <Setter Property="HorizontalGridLinesBrush" Value="{DynamicResource BorderBrush}"/>
+            <Setter Property="HeadersVisibility" Value="Column"/>
+            <Setter Property="AutoGenerateColumns" Value="False"/>
+            <Setter Property="IsReadOnly" Value="True"/>
+            <Setter Property="SelectionMode" Value="Single"/>
+            <Setter Property="SelectionUnit" Value="FullRow"/>
+            <Setter Property="CanUserAddRows" Value="False"/>
+            <Setter Property="CanUserDeleteRows" Value="False"/>
+            <Setter Property="CanUserResizeRows" Value="False"/>
+            <Setter Property="FontSize" Value="12"/>
+        </Style>
+
+        <Style TargetType="DataGridColumnHeader">
+            <Setter Property="Background" Value="{DynamicResource PanelBrush}"/>
+            <Setter Property="Foreground" Value="{DynamicResource MutedBrush}"/>
+            <Setter Property="BorderBrush" Value="{DynamicResource BorderBrush}"/>
+            <Setter Property="BorderThickness" Value="0,0,1,1"/>
+            <Setter Property="Padding" Value="6,5"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+        </Style>
+
+        <Style TargetType="DataGridRow">
+            <Setter Property="Foreground" Value="{DynamicResource TextBrush}"/>
+            <Setter Property="MinHeight" Value="30"/>
+            <Style.Triggers>
+                <!-- Нерабочие сейчас передачи — бледные, активные — обычные -->
+                <DataTrigger Binding="{Binding OnAir}" Value="False">
+                    <Setter Property="Opacity" Value="0.42"/>
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
+
+        <Style TargetType="DataGridCell">
+            <Setter Property="BorderThickness" Value="0"/>
+            <Setter Property="Padding" Value="6,4"/>
+            <Setter Property="VerticalContentAlignment" Value="Center"/>
+            <Setter Property="VerticalAlignment" Value="Center"/>
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="Foreground" Value="{DynamicResource TextBrush}"/>
+            <Style.Triggers>
+                <Trigger Property="IsSelected" Value="True">
+                    <Setter Property="Background" Value="{DynamicResource AccentDarkBrush}"/>
+                    <Setter Property="Foreground" Value="{DynamicResource TextBrush}"/>
+                </Trigger>
+            </Style.Triggers>
+        </Style>
+    </Window.Resources>
+
+    <Grid Margin="10">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="*"/>
+            <RowDefinition Height="Auto"/>
+        </Grid.RowDefinitions>
+
+        <TabControl x:Name="Tabs" SelectionChanged="Tabs_SelectionChanged">
+
+            <!-- ===== Свои частоты ===== -->
+            <TabItem Header="{Binding [TabMyFreq], Source={x:Static loc:Loc.Instance}}">
+                <Grid Margin="8">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="*"/>
+                        <RowDefinition Height="Auto"/>
+                    </Grid.RowDefinitions>
+
+                    <Grid Grid.Row="0" Margin="0,0,0,2">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="120"/>
+                            <ColumnDefinition Width="6"/>
+                            <ColumnDefinition Width="100"/>
+                            <ColumnDefinition Width="6"/>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="6"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+
+                        <TextBlock Text="{Binding [FreqKhz], Source={x:Static loc:Loc.Instance}}"
+                                   Foreground="{DynamicResource MutedBrush}" FontSize="11"/>
+                        <TextBlock Grid.Column="2" Text="{Binding [Mode], Source={x:Static loc:Loc.Instance}}"
+                                   Foreground="{DynamicResource MutedBrush}" FontSize="11"/>
+                        <TextBlock Grid.Column="4" Text="{Binding [Comment], Source={x:Static loc:Loc.Instance}}"
+                                   Foreground="{DynamicResource MutedBrush}" FontSize="11"/>
+                    </Grid>
+
+                    <Grid Grid.Row="1" Margin="0,0,0,8">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="120"/>
+                            <ColumnDefinition Width="6"/>
+                            <ColumnDefinition Width="100"/>
+                            <ColumnDefinition Width="6"/>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="6"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+
+                        <TextBox x:Name="TxtMyFreq" VerticalContentAlignment="Center"/>
+                        <ComboBox x:Name="CmbMyMode" Grid.Column="2"/>
+                        <TextBox x:Name="TxtMyComment" Grid.Column="4" VerticalContentAlignment="Center"/>
+                        <Button x:Name="BtnAddMy" Grid.Column="6" Style="{StaticResource FlatButton}"
+                                Content="{Binding [Add], Source={x:Static loc:Loc.Instance}}"
+                                Click="BtnAddMy_Click"/>
+                    </Grid>
+
+                    <DockPanel Grid.Row="2" Margin="0,0,0,8">
+                        <TextBlock DockPanel.Dock="Left" VerticalAlignment="Center" Margin="0,0,8,0"
+                                   Foreground="{DynamicResource MutedBrush}"
+                                   Text="{Binding [Search], Source={x:Static loc:Loc.Instance}}"/>
+                        <TextBox x:Name="TxtMySearch" VerticalContentAlignment="Center"
+                                 TextChanged="TxtMySearch_TextChanged"/>
+                    </DockPanel>
+
+                    <DataGrid x:Name="GridMy" Grid.Row="3" MouseDoubleClick="GridMy_MouseDoubleClick"
+                              AlternatingRowBackground="{DynamicResource RowAltBrush}">
+                        <DataGrid.Columns>
+                            <DataGridTextColumn x:Name="ColMyFreq" Width="110"
+                                                Binding="{Binding FreqKhz, StringFormat={}{0:0.###}}"/>
+                            <DataGridTextColumn x:Name="ColMyMode" Width="90" Binding="{Binding Mode}"/>
+                            <DataGridTextColumn x:Name="ColMyComment" Width="*" Binding="{Binding Comment}"/>
+                        </DataGrid.Columns>
+                    </DataGrid>
+
+                    <StackPanel Grid.Row="4" Orientation="Horizontal" Margin="0,8,0,0" VerticalAlignment="Center">
+                        <Button x:Name="BtnDeleteMy" Style="{StaticResource FlatButton}"
+                                Content="{Binding [Delete], Source={x:Static loc:Loc.Instance}}"
+                                Click="BtnDeleteMy_Click"/>
+                        <TextBlock x:Name="LblMyHint" Margin="12,0,0,0" VerticalAlignment="Center"
+                                   Foreground="{DynamicResource MutedBrush}"
+                                   Text="{Binding [FmHint], Source={x:Static loc:Loc.Instance}}"/>
+                    </StackPanel>
+                </Grid>
+            </TabItem>
+
+            <!-- ===== EiBi ===== -->
+            <TabItem Header="{Binding [TabEiBi], Source={x:Static loc:Loc.Instance}}">
+                <Grid Margin="8">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="*"/>
+                        <RowDefinition Height="Auto"/>
+                    </Grid.RowDefinitions>
+
+                    <StackPanel Grid.Row="0" Orientation="Horizontal" Margin="0,0,0,8">
+                        <Button x:Name="BtnEiBiDownload" Style="{StaticResource FlatButton}"
+                                Content="{Binding [Download], Source={x:Static loc:Loc.Instance}}"
+                                Click="BtnEiBiDownload_Click"/>
+                        <Button x:Name="BtnEiBiLocal" Style="{StaticResource FlatButton}" Margin="8,0,0,0"
+                                Content="{Binding [LoadLocal], Source={x:Static loc:Loc.Instance}}"
+                                Click="BtnEiBiLocal_Click"/>
+                        <TextBlock x:Name="LblEiBiStatus" Margin="12,0,0,0" VerticalAlignment="Center"
+                                   Foreground="{DynamicResource MutedBrush}"/>
+                    </StackPanel>
+
+                    <StackPanel Grid.Row="1" Orientation="Horizontal" Margin="0,0,0,8">
+                        <TextBlock Text="{Binding [Language], Source={x:Static loc:Loc.Instance}}"
+                                   VerticalAlignment="Center" Foreground="{DynamicResource MutedBrush}"/>
+                        <ComboBox x:Name="CmbEiBiLang" Width="170" Margin="8,0,16,0"
+                                  SelectionChanged="CmbEiBiLang_SelectionChanged"/>
+                        <CheckBox x:Name="ChkEiBiNow" VerticalAlignment="Center"
+                                  Content="{Binding [NowPlusMinus], Source={x:Static loc:Loc.Instance}}"
+                                  Checked="ChkEiBiNow_Changed" Unchecked="ChkEiBiNow_Changed"/>
+                        <ComboBox x:Name="CmbEiBiHours" Width="60" Margin="8,0,4,0" SelectedIndex="0"
+                                  SelectionChanged="CmbEiBiHours_SelectionChanged"/>
+                        <TextBlock Text="{Binding [HoursShort], Source={x:Static loc:Loc.Instance}}"
+                                   VerticalAlignment="Center" Foreground="{DynamicResource MutedBrush}"/>
+
+                        <!-- Ссылка на источник расписания -->
+                        <TextBlock Margin="18,0,0,0" VerticalAlignment="Center">
+                            <Hyperlink NavigateUri="https://www.eibispace.de/"
+                                       RequestNavigate="ScheduleLink_RequestNavigate"
+                                       Foreground="{DynamicResource AccentBrush}">
+                                <Run Text="{Binding [ScheduleSource], Source={x:Static loc:Loc.Instance}, Mode=OneWay}"/>
+                            </Hyperlink>
+                        </TextBlock>
+                    </StackPanel>
+
+                    <DataGrid x:Name="GridEiBi" Grid.Row="2" MouseDoubleClick="GridEiBi_MouseDoubleClick">
+                        <DataGrid.Columns>
+                            <DataGridTextColumn x:Name="ColEFreq" Width="85"
+                                                Binding="{Binding FreqKhz, StringFormat={}{0:0.###}}"/>
+                            <DataGridTextColumn x:Name="ColETime" Width="95" Binding="{Binding Time}"/>
+                            <DataGridTextColumn x:Name="ColEDays" Width="80" Binding="{Binding Days}"/>
+                            <DataGridTextColumn x:Name="ColEItu" Width="60" Binding="{Binding Itu}"/>
+                            <DataGridTextColumn x:Name="ColEStation" Width="*" Binding="{Binding Station}"/>
+                            <DataGridTextColumn x:Name="ColELang" Width="70" Binding="{Binding Lang}"/>
+                        </DataGrid.Columns>
+                    </DataGrid>
+
+                    <TextBlock x:Name="LblEiBiHint" Grid.Row="3" Margin="0,8,0,0"
+                               Foreground="{DynamicResource MutedBrush}"
+                               Text="{Binding [FmHint], Source={x:Static loc:Loc.Instance}}"/>
+                </Grid>
+            </TabItem>
+        </TabControl>
+
+        <Button Grid.Row="1" HorizontalAlignment="Right" Margin="0,8,0,0"
+                Style="{StaticResource FlatButton}"
+                Content="{Binding [Close], Source={x:Static loc:Loc.Instance}}"
+                Click="BtnClose_Click"/>
+    </Grid>
+</Window>
