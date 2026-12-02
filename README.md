@@ -1,4 +1,4 @@
-# SDR-DEV V2 — Travel-SDR
+# SDR-DEV V2
 
 **Версия:** 2.0.0 beta  
 **Дата:** 02-12-2026  
