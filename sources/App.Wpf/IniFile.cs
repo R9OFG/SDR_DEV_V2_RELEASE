@@ -1,14 +1,3 @@
-﻿/*
- *  IniFile.cs
- *  
- *  SDR_DEV_WPF
- *  Version: 2.0.0 beta
- *  Modified: 02-12-2026
- *  
- *  Autor: R9OFG.RU https://r9ofg.ru/
- *  
- */
-
 using System.Globalization;
 using System.IO;
 using System.Runtime.InteropServices;

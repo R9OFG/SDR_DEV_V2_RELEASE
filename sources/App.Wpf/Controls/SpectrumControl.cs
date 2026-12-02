@@ -53,7 +53,7 @@ namespace SdrWpf.Controls
         /// <summary>Колесо мыши по графику с полосой демодуляции: новое положение центра.</summary>
         public event Action<double>? DemodCenterChanged;
 
-        private static readonly SKColor BgColor = new SKColor(0x00, 0x00, 0x00);
+        private SKColor _bgColor = new SKColor(0x00, 0x00, 0x00);
         private static readonly SKColor TextColor = new SKColor(0xD0, 0xD6, 0xE2);
         private static readonly SKColor GridColor = new SKColor(255, 255, 255, 40);
         private static readonly SKColor NoSignalColor = new SKColor(0x6B, 0x74, 0x88);
@@ -69,9 +69,20 @@ namespace SdrWpf.Controls
             MouseLeave += OnMouseLeave;
         }
 
-        /// <summary>Показывать частоту/уровень под курсором.</summary>
-        public bool ShowPointInfo
+        /// <summary>Цвет фона графика.</summary>
+        public SKColor BackgroundColor
         {
+            get => _bgColor;
+            set
+            {
+                if (_bgColor == value) return;
+                _bgColor = value;
+                InvalidateVisual();
+            }
+        }
+
+        /// <summary>Показывать частоту/уровень под курсором.</summary>
+        public bool ShowPointInfo        {
             get => _showPointInfo;
             set
             {
@@ -171,7 +182,7 @@ namespace SdrWpf.Controls
         private void OnPaint(object? sender, SKPaintSurfaceEventArgs e)
         {
             var canvas = e.Surface.Canvas;
-            canvas.Clear(BgColor);
+            canvas.Clear(_bgColor);
 
             int w = e.Info.Width;
             int h = e.Info.Height;
@@ -505,7 +516,11 @@ namespace SdrWpf.Controls
                 idx = Math.Clamp(idx, 0, n - 1);
                 float level = data[idx];
 
+                // Перекрестие — под курсором.
+                // Основное значение — координаты курсора (частота + уровень по Y),
+                // в скобках — уровень сигнала на этой частоте.
                 float my = Math.Clamp(_mouseY, 0, h);
+                float cursorDb = refDb - (my / Math.Max(1f, h)) * rangeDb;
 
                 using (var cursorPaint = new SKPaint
                 {
@@ -523,7 +538,7 @@ namespace SdrWpf.Controls
                     ? $"{freq:F0} Hz"
                     : $"{freq / 1000.0:+0.0;-0.0;0} kHz";
 
-                string text = $"Freq: {freqText}   Level: {level:F1} dB";
+                string text = $"Freq: {freqText}   Level: {cursorDb:F1} dB (Sig. {level:F1} dB)";
 
                 using var pointPaint = new SKPaint
                 {

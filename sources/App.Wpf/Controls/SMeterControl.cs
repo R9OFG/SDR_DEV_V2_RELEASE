@@ -1,14 +1,3 @@
-﻿/*
- *  SMeterControl.cs
- *  
- *  SDR_DEV_WPF
- *  Version: 2.0.0 beta
- *  Modified: 02-12-2026
- *  
- *  Autor: R9OFG.RU https://r9ofg.ru/
- *  
- */
-
 using SkiaSharp;
 using SkiaSharp.Views.Desktop;
 using SkiaSharp.Views.WPF;

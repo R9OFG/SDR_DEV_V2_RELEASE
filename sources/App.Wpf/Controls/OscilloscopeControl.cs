@@ -109,14 +109,48 @@ namespace SdrWpf.Controls
         private float _mouseY;
         private int _lastPixelWidth;
         private int _lastPixelHeight;
-        private string _markerText = "";
-        private int _markerIdx = -1;
+        private string _markerText = "";        private int _markerIdx = -1;
         private long _markerStamp;
+
+        /// <summary>Цвет фона графика.</summary>
+        public SKColor BackgroundColor
+        {
+            get => _bgColor;
+            set
+            {
+                if (_bgColor == value) return;
+                _bgColor = value;
+                InvalidateVisual();
+            }
+        }
+
+        /// <summary>Цвет луча I.</summary>
+        public SKColor ITraceColor
+        {
+            get => _iTraceColor;
+            set
+            {
+                if (_iTraceColor == value) return;
+                _iTraceColor = value;
+                InvalidateVisual();
+            }
+        }
+
+        /// <summary>Цвет луча Q.</summary>
+        public SKColor QTraceColor
+        {
+            get => _qTraceColor;
+            set
+            {
+                if (_qTraceColor == value) return;
+                _qTraceColor = value;
+                InvalidateVisual();
+            }
+        }
 
         public bool ShowPointInfo
         {
-            get => _showPointInfo;
-            set
+            get => _showPointInfo;            set
             {
                 if (_showPointInfo == value) return;
                 _showPointInfo = value;
@@ -124,11 +158,11 @@ namespace SdrWpf.Controls
             }
         }
 
-        private static readonly SKColor BgColor = new SKColor(0x08, 0x0A, 0x0E);
+        private SKColor _bgColor = new SKColor(0x08, 0x0A, 0x0E);
         private static readonly SKColor GridColor = new SKColor(0x1C, 0x22, 0x2E);
         private static readonly SKColor CenterColor = new SKColor(0x50, 0x58, 0x66);
-        private static readonly SKColor IColor = new SKColor(0xFF, 0xD2, 0x3F);
-        private static readonly SKColor QColor = new SKColor(0x00, 0xE5, 0xFF);
+        private SKColor _iTraceColor = new SKColor(0xFF, 0xD2, 0x3F);
+        private SKColor _qTraceColor = new SKColor(0x00, 0xE5, 0xFF);
 
         public OscilloscopeControl()
         {
@@ -195,7 +229,7 @@ namespace SdrWpf.Controls
             int w = e.Info.Width;
             int h = e.Info.Height;
 
-            canvas.Clear(BgColor);
+            canvas.Clear(_bgColor);
             if (w < 20 || h < 20) return;
 
             // Сетка
@@ -349,8 +383,8 @@ namespace SdrWpf.Controls
             float centerI = _zeroMode ? h * 0.5f : h * 0.27f;
             float centerQ = _zeroMode ? h * 0.5f : h * 0.73f;
 
-            DrawTrace(canvas, wi, w, h, centerI, scale, IColor);
-            DrawTrace(canvas, wq, w, h, centerQ, scale, QColor);
+            DrawTrace(canvas, wi, w, h, centerI, scale, _iTraceColor);
+            DrawTrace(canvas, wq, w, h, centerQ, scale, _qTraceColor);
 
             // Уровень триггера и маркер (как в WinForms)
             if (_triggerMode != OscTriggerMode.None)
@@ -358,7 +392,7 @@ namespace SdrWpf.Controls
                 float laneCenter = _zeroMode ? h * 0.5f
                     : (_triggerMode == OscTriggerMode.IChannel ? h * 0.27f : h * 0.73f);
                 float trigY = laneCenter - (_triggerLevel / 3.3f) * scale;
-                var trigColor = _triggerMode == OscTriggerMode.IChannel ? IColor : QColor;
+                var trigColor = _triggerMode == OscTriggerMode.IChannel ? _iTraceColor : _qTraceColor;
 
                 using (var trigPaint = new SKPaint
                 {
@@ -391,13 +425,13 @@ namespace SdrWpf.Controls
 
             string phaseText = double.IsNaN(phaseDeg) ? "φ —" : $"φ {phaseDeg:F1}°";
 
-            statPaint.Color = IColor;
+            statPaint.Color = _iTraceColor;
             DrawBadge(canvas, $"I Peak: {FormatDb(peakI)}, {FormatVolts(peakI * 3.3f)}, RMS {FormatVolts(rmsI * 3.3f)}  {phaseText}",
                       6, 13, statPaint);
 
             string ampText = double.IsNaN(ampRatio) ? "Q/I —" : $"Q/I {ampRatio:F2}";
 
-            statPaint.Color = QColor;
+            statPaint.Color = _qTraceColor;
             DrawBadge(canvas, $"Q Peak: {FormatDb(peakQ)}, {FormatVolts(peakQ * 3.3f)}, RMS {FormatVolts(rmsQ * 3.3f)}  {ampText}",
                       6, h - 5, statPaint);
 
@@ -413,25 +447,29 @@ namespace SdrWpf.Controls
                 int idx = (int)Math.Round(mx / w * (visible - 1));
                 idx = Math.Clamp(idx, 0, visible - 1);
 
-                // Значения обновляем не чаще 5 раз в секунду и только при смене
-                // индекса — иначе подпись «мельтешит» на каждом кадре.
+                double timeMs = (idx - (visible - 1)) / SampleRate * 1000.0;
+
+                // Значения сигнала обновляем не чаще 5 раз в секунду и только
+                // при смене индекса — иначе подпись «мельтешит» на каждом кадре.
                 long now = Environment.TickCount64;
                 if (idx != _markerIdx || now - _markerStamp >= 200 || _markerText.Length == 0)
                 {
-                    double timeMs = (idx - (visible - 1)) / SampleRate * 1000.0;
-
-                    static string Num(double v, int width, string format)
-                        => v.ToString(format, System.Globalization.CultureInfo.InvariantCulture).PadLeft(width);
-
                     // Фиксированная ширина полей — метка не дёргается при смене значений
-                    _markerText = "t = " + Num(timeMs, 8, "F2") + " ms   I = "
-                                + Num(wi[idx] * 3.3f, 7, "F2") + " V   Q = "
-                                + Num(wq[idx] * 3.3f, 7, "F2") + " V";
+                    _markerText = "I = " + FormatVoltage(wi[idx] * 3.3f, 8) + "   Q = "
+                                + FormatVoltage(wq[idx] * 3.3f, 8);
                     _markerIdx = idx;
                     _markerStamp = now;
                 }
 
-                string text = _markerText;
+                // Основное — координаты курсора: время по X и напряжение по Y
+                // в той дорожке (I или Q), где стоит курсор. В скобках — сигнал.
+                bool inILane = _zeroMode || my < h * 0.5f;
+                float laneCenter = _zeroMode ? h * 0.5f : (inILane ? centerI : centerQ);
+                float uCursor = (laneCenter - my) / Math.Max(0.000001f, scale) * 3.3f;
+
+                string text = "t = " + timeMs.ToString("F2", System.Globalization.CultureInfo.InvariantCulture).PadLeft(8)
+                            + " ms   U = " + FormatVoltage(uCursor, 8)
+                            + "   (Sig. " + _markerText + ")";
 
                 using (var cursorPaint = new SKPaint
                 {
@@ -462,13 +500,20 @@ namespace SdrWpf.Controls
             => peak > 0 ? (20.0 * Math.Log10(peak)).ToString("F1", System.Globalization.CultureInfo.InvariantCulture) + " dB"
                         : "-inf dB";
 
-        private static string FormatVolts(double volts)
+        // Напряжение с автоподбором единиц: В / мВ / мкВ
+        private static string FormatVoltage(double volts, int width)
         {
-            if (volts >= 1.0)
-                return volts.ToString("F2", System.Globalization.CultureInfo.InvariantCulture) + " V";
+            double a = Math.Abs(volts);
+            var inv = System.Globalization.CultureInfo.InvariantCulture;
 
-            return (volts * 1000.0).ToString("F1", System.Globalization.CultureInfo.InvariantCulture) + " mV";
+            if (a >= 1.0)
+                return volts.ToString("F2", inv).PadLeft(width) + " V";
+            if (a >= 0.001)
+                return (volts * 1e3).ToString("F1", inv).PadLeft(width) + " mV";
+            return (volts * 1e6).ToString("F0", inv).PadLeft(width) + " µV";
         }
+
+        private static string FormatVolts(double volts) => FormatVoltage(volts, 1);
 
         private static void DrawBadge(SKCanvas canvas, string text, float x, float baseline, SKPaint paint)
         {

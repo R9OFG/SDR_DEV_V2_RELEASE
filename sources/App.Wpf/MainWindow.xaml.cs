@@ -38,7 +38,7 @@ namespace SdrWpf
 
         // ---- Аудио-анализ после демодуляции ----
         private const int AudioFftDefault = 1024;
-        private const int AudioFftMax = 8192;
+        private const int AudioFftMax = 16384;
         private const int AudioRingSize = 16384;
         private readonly float[] _audioRing = new float[AudioRingSize];
         private readonly float[] _audioFft = new float[AudioFftMax];
@@ -205,6 +205,18 @@ namespace SdrWpf
         private SKColor _qColor = new SKColor(0x00, 0xFF, 0x00);        // Lime
         private SKColor _freqDigitColor = new SKColor(0x35, 0xD0, 0xA5);
         private SKColor _freqBackColor = new SKColor(0x08, 0x0A, 0x0E);
+
+        // Фон графиков (кроме водопада)
+        private SKColor _spectrumBackColor = new SKColor(0x00, 0x00, 0x00);
+        private SKColor _iBackColor = new SKColor(0x00, 0x00, 0x00);
+        private SKColor _qBackColor = new SKColor(0x00, 0x00, 0x00);
+        private SKColor _audioSpectrumBackColor = new SKColor(0x00, 0x00, 0x00);
+        private SKColor _audioScopeBackColor = new SKColor(0x08, 0x0A, 0x0E);
+        private SKColor _scopeBackColor = new SKColor(0x08, 0x0A, 0x0E);
+
+        // Лучи осциллографа I/Q
+        private SKColor _scopeIColor = new SKColor(0xFF, 0xD2, 0x3F);
+        private SKColor _scopeQColor = new SKColor(0x00, 0xE5, 0xFF);
         private bool _specFill = true;
         private bool _iqFill = true;
         private bool _pointInfo;
@@ -303,6 +315,7 @@ namespace SdrWpf
             _mmEnum = new MMDeviceEnumerator();
             LoadDevices(_savedCaptureId);
             LoadOutputDevices(_savedRenderId);
+            UpdateWavLoopVisibility();
             LoadPorts();
             InitCatSettings();
             ChkAutoStart.IsChecked = _autoStart;
@@ -405,6 +418,9 @@ namespace SdrWpf
                 else CmbDevice.SelectedIndex = 0;
 
                 if (_devices.Count == 0) Log("Не найдено ни одного устройства захвата.");
+
+                // Галка «Зациклить» зависит от выбранного источника
+                UpdateWavLoopVisibility();
             }
             catch (Exception ex)
             {
@@ -614,9 +630,17 @@ namespace SdrWpf
         {
             if (_deviceInit) return;
 
-            // WAV_IQ_FILE: файл спросим по кнопке Старт;
-            // текущий захват и CAT при выборе не трогаем.
-            if (CmbDevice.SelectedIndex == 0) return;
+            // Галка «Зациклить» видна, как только выбран источник WAV
+            UpdateWavLoopVisibility();
+
+            // WAV_IQ_FILE: при выборе источника останавливаем захват
+            // и отключаем CAT — дальше работаем только с файлом.
+            if (CmbDevice.SelectedIndex == 0)
+            {
+                StopSource();
+                if (_cat?.IsConnected == true) _cat.Disconnect();
+                return;
+            }
 
             // Смена аудиоустройства на лету: если захват уже идёт —
             // автоматически перезапускаем его на вновь выбранном устройстве.
@@ -637,7 +661,28 @@ namespace SdrWpf
         private void UpdateWavProgress(double percent)
         {
             if (PrgWav == null) return;
-            PrgWav.Value = Math.Clamp(percent, 0.0, 1.0);
+
+            double p = Math.Clamp(percent, 0.0, 1.0);
+            PrgWav.Value = p;
+
+            if (LblWavInfo == null) return;
+
+            string name = Path.GetFileName(_wavPath);
+            double total = _wavSource?.TotalDurationSeconds ?? 0.0;
+            double left = Math.Max(0.0, total * (1.0 - p));
+
+            LblWavInfo.Text = $"{name}  ·  {Loc.Instance.Text("WavRemaining")} {FormatWavTime(left)}";
+        }
+
+        // mm:ss (или h:mm:ss для длинных файлов)
+        private static string FormatWavTime(double seconds)
+        {
+            if (seconds < 0 || double.IsNaN(seconds) || double.IsInfinity(seconds)) seconds = 0;
+
+            var t = TimeSpan.FromSeconds(seconds);
+            return t.TotalHours >= 1
+                ? $"{(int)t.TotalHours}:{t.Minutes:00}:{t.Seconds:00}"
+                : $"{t.Minutes:00}:{t.Seconds:00}";
         }
 
         private void SetWavUi(bool active)
@@ -648,8 +693,33 @@ namespace SdrWpf
                 if (!active) PrgWav.Value = 0;
             }
 
-            if (ChkLoopWav != null)
-                ChkLoopWav.Visibility = active ? Visibility.Visible : Visibility.Collapsed;
+            if (LblWavInfo != null)
+            {
+                LblWavInfo.Visibility = active ? Visibility.Visible : Visibility.Collapsed;
+                if (active)
+                {
+                    string name = Path.GetFileName(_wavPath);
+                    double total = _wavSource?.TotalDurationSeconds ?? 0.0;
+                    LblWavInfo.Text = $"{name}  ·  {Loc.Instance.Text("WavRemaining")} {FormatWavTime(total)}";
+                }
+                else
+                {
+                    LblWavInfo.Text = "";
+                }
+            }
+
+            // Видимость галки «Зациклить» определяется выбранным источником
+            // (UpdateWavLoopVisibility), а не фактом воспроизведения.
+        }
+
+        // Галка «Зациклить воспроизведение» — видна сразу, как только в списке
+        // выбран источник WAV, независимо от того, идёт воспроизведение или нет.
+        private void UpdateWavLoopVisibility()
+        {
+            if (ChkLoopWav == null || CmbDevice == null) return;
+            ChkLoopWav.Visibility = CmbDevice.SelectedIndex == 0
+                ? Visibility.Visible
+                : Visibility.Collapsed;
         }
 
         // Открыть системную панель «Звук»
@@ -950,7 +1020,7 @@ namespace SdrWpf
                 if (CmbAudioFft != null)
                 {
                     if (CmbAudioFft.Items.Count == 0)
-                        CmbAudioFft.ItemsSource = new[] { 512, 1024, 2048, 4096, 8192 };
+                        CmbAudioFft.ItemsSource = new[] { 512, 1024, 2048, 4096, 8192, 16384 };
                     CmbAudioFft.SelectedItem = _audioFftSize;
                 }
                 SldAudioRef.Value = _audioRef;
@@ -1008,7 +1078,7 @@ namespace SdrWpf
         {
             if (_audioInit || CmbAudioFft.SelectedItem is not int size) return;
 
-            if (size is not (512 or 1024 or 2048 or 4096 or 8192)) return;
+            if (size is not (512 or 1024 or 2048 or 4096 or 8192 or 16384)) return;
             if (size == _audioFftSize) return;
 
             _audioFftSize = size;
@@ -1313,6 +1383,11 @@ namespace SdrWpf
             Skins.Apply(id);
             IniFile.Set("UI", "Skin", id);
 
+            // У каждого скина свои цвета и фоны графиков
+            LoadGraphColors();
+            ApplySpectrumColors();
+            BuildGraphMenus();
+
             // Локально выставленные кисти (кнопки мод) перекрашиваем под новую тему
             HighlightMode(_demod.Mode);
         }
@@ -1391,7 +1466,77 @@ namespace SdrWpf
             SpectrumQ.SetStyle(_qColor, centerZero: false, logAxis: true);
             AudioSpectrum.SetStyle(_audioSpectrumColor, centerZero: false);
             AudioScope.WaveColor = _audioScopeColor;
+
+            // Фоны графиков (кроме водопада)
+            Spectrum.BackgroundColor = _spectrumBackColor;
+            SpectrumI.BackgroundColor = _iBackColor;
+            SpectrumQ.BackgroundColor = _qBackColor;
+            AudioSpectrum.BackgroundColor = _audioSpectrumBackColor;
+            AudioScope.BackgroundColor = _audioScopeBackColor;
+            Scope.BackgroundColor = _scopeBackColor;
+            Scope.ITraceColor = _scopeIColor;
+            Scope.QTraceColor = _scopeQColor;
         }
+
+        private void LoadGraphColors()
+        {
+            // Линии графиков: ключ своего скина, иначе старый общий ключ (как было)
+            _spectrumColor = ParseSkColor(IniFile.Get("Spectrum", SkinKey("FullSpectrumColor"),
+                IniFile.Get("Spectrum", "FullSpectrumColor", "")), _spectrumColor);
+            _audioSpectrumColor = ParseSkColor(IniFile.Get("Spectrum", SkinKey("AudioSpectrumColor"),
+                IniFile.Get("Spectrum", "AudioSpectrumColor", "")), _audioSpectrumColor);
+            _audioScopeColor = ParseSkColor(IniFile.Get("Spectrum", SkinKey("AudioScopeColor"),
+                IniFile.Get("Spectrum", "AudioScopeColor", "")), _audioScopeColor);
+            _iColor = ParseSkColor(IniFile.Get("Spectrum", SkinKey("IChannelColor"),
+                IniFile.Get("Spectrum", "IChannelColor", "")), _iColor);
+            _qColor = ParseSkColor(IniFile.Get("Spectrum", SkinKey("QChannelColor"),
+                IniFile.Get("Spectrum", "QChannelColor", "")), _qColor);
+
+            // Лучи осциллографа
+            _scopeIColor = ParseSkColor(IniFile.Get("Spectrum", SkinKey("ScopeIColor"), ""), _scopeIColor);
+            _scopeQColor = ParseSkColor(IniFile.Get("Spectrum", SkinKey("ScopeQColor"), ""), _scopeQColor);
+
+            LoadGraphBackgrounds();
+        }
+
+        private void SaveGraphColors()
+        {
+            IniFile.Set("Spectrum", SkinKey("FullSpectrumColor"), ColorToIni(_spectrumColor));
+            IniFile.Set("Spectrum", SkinKey("AudioSpectrumColor"), ColorToIni(_audioSpectrumColor));
+            IniFile.Set("Spectrum", SkinKey("AudioScopeColor"), ColorToIni(_audioScopeColor));
+            IniFile.Set("Spectrum", SkinKey("IChannelColor"), ColorToIni(_iColor));
+            IniFile.Set("Spectrum", SkinKey("QChannelColor"), ColorToIni(_qColor));
+            IniFile.Set("Spectrum", SkinKey("ScopeIColor"), ColorToIni(_scopeIColor));
+            IniFile.Set("Spectrum", SkinKey("ScopeQColor"), ColorToIni(_scopeQColor));
+
+            SaveGraphBackgrounds();
+        }
+
+        private void LoadGraphBackgrounds()
+        {
+            var defSpectrum = new SKColor(0x00, 0x00, 0x00);
+            var defScope = new SKColor(0x08, 0x0A, 0x0E);
+
+            _spectrumBackColor = ParseSkColor(IniFile.Get("Spectrum", SkinKey("FullSpectrumBackColor"), ""), defSpectrum);
+            _iBackColor = ParseSkColor(IniFile.Get("Spectrum", SkinKey("IChannelBackColor"), ""), defSpectrum);
+            _qBackColor = ParseSkColor(IniFile.Get("Spectrum", SkinKey("QChannelBackColor"), ""), defSpectrum);
+            _audioSpectrumBackColor = ParseSkColor(IniFile.Get("Spectrum", SkinKey("AudioSpectrumBackColor"), ""), defSpectrum);
+            _audioScopeBackColor = ParseSkColor(IniFile.Get("Spectrum", SkinKey("AudioScopeBackColor"), ""), defScope);
+            _scopeBackColor = ParseSkColor(IniFile.Get("Spectrum", SkinKey("ScopeBackColor"), ""), defScope);
+        }
+
+        private void SaveGraphBackgrounds()
+        {
+            IniFile.Set("Spectrum", SkinKey("FullSpectrumBackColor"), ColorToIni(_spectrumBackColor));
+            IniFile.Set("Spectrum", SkinKey("IChannelBackColor"), ColorToIni(_iBackColor));
+            IniFile.Set("Spectrum", SkinKey("QChannelBackColor"), ColorToIni(_qBackColor));
+            IniFile.Set("Spectrum", SkinKey("AudioSpectrumBackColor"), ColorToIni(_audioSpectrumBackColor));
+            IniFile.Set("Spectrum", SkinKey("AudioScopeBackColor"), ColorToIni(_audioScopeBackColor));
+            IniFile.Set("Spectrum", SkinKey("ScopeBackColor"), ColorToIni(_scopeBackColor));
+        }
+
+        // Ключ фона привязан к текущему скину: FullSpectrumBackColor_Dark и т.п.
+        private static string SkinKey(string baseKey) => $"{baseKey}_{Skins.CurrentId}";
 
         // Переключение режима USB-аудио SDR: I/Q <-> Demod
         private void SetSdrAudioMode(bool demod)
@@ -1477,7 +1622,7 @@ namespace SdrWpf
         {
             if (e.ClickCount != 2) return;
 
-            PickColor("Spectrum", "FullSpectrumColor", _spectrumColor, c =>
+            PickColor("Spectrum", SkinKey("FullSpectrumColor"), _spectrumColor, c =>
             {
                 _spectrumColor = c;
                 Spectrum.SetStyle(c, centerZero: !_sdrAudioDemod);
@@ -1488,7 +1633,7 @@ namespace SdrWpf
         {
             if (e.ClickCount != 2) return;
 
-            PickColor("Spectrum", "IChannelColor", _iColor, c =>
+            PickColor("Spectrum", SkinKey("IChannelColor"), _iColor, c =>
             {
                 _iColor = c;
                 SpectrumI.SetStyle(c, centerZero: false, logAxis: true);
@@ -1499,7 +1644,7 @@ namespace SdrWpf
         {
             if (e.ClickCount != 2) return;
 
-            PickColor("Spectrum", "QChannelColor", _qColor, c =>
+            PickColor("Spectrum", SkinKey("QChannelColor"), _qColor, c =>
             {
                 _qColor = c;
                 SpectrumQ.SetStyle(c, centerZero: false, logAxis: true);
@@ -1513,35 +1658,104 @@ namespace SdrWpf
             {
                 _spectrumColor = c;
                 Spectrum.SetStyle(c, centerZero: !_sdrAudioDemod);
+            },
+            "FullSpectrumBackColor", () => _spectrumBackColor, c =>
+            {
+                _spectrumBackColor = c;
+                Spectrum.BackgroundColor = c;
             });
 
             SpectrumI.ContextMenu = MakeGraphMenu("IChannelColor", () => _iColor, c =>
             {
                 _iColor = c;
                 SpectrumI.SetStyle(c, centerZero: false, logAxis: true);
+            },
+            "IChannelBackColor", () => _iBackColor, c =>
+            {
+                _iBackColor = c;
+                SpectrumI.BackgroundColor = c;
             });
 
             SpectrumQ.ContextMenu = MakeGraphMenu("QChannelColor", () => _qColor, c =>
             {
                 _qColor = c;
                 SpectrumQ.SetStyle(c, centerZero: false, logAxis: true);
+            },
+            "QChannelBackColor", () => _qBackColor, c =>
+            {
+                _qBackColor = c;
+                SpectrumQ.BackgroundColor = c;
             });
 
             AudioSpectrum.ContextMenu = MakeGraphMenu("AudioSpectrumColor", () => _audioSpectrumColor, c =>
             {
                 _audioSpectrumColor = c;
                 AudioSpectrum.SetStyle(c, centerZero: false);
+            },
+            "AudioSpectrumBackColor", () => _audioSpectrumBackColor, c =>
+            {
+                _audioSpectrumBackColor = c;
+                AudioSpectrum.BackgroundColor = c;
             });
 
             AudioScope.ContextMenu = MakeGraphMenu("AudioScopeColor", () => _audioScopeColor, c =>
             {
                 _audioScopeColor = c;
                 AudioScope.WaveColor = c;
+            },
+            "AudioScopeBackColor", () => _audioScopeBackColor, c =>
+            {
+                _audioScopeBackColor = c;
+                AudioScope.BackgroundColor = c;
             });
 
-            // Водопад и осциллограф: только «Mouse Point Info»
+            // Водопад: только «Точка курсора» (фон не настраивается)
             Waterfall.ContextMenu = MakePointInfoMenu();
-            Scope.ContextMenu = MakePointInfoMenu();
+
+            // Осциллограф: цвета лучей I/Q, фон + «Точка курсора»
+            Scope.ContextMenu = MakeScopeMenu();
+        }
+
+        // Меню осциллографа: два луча, фон, точка курсора
+        private ContextMenu MakeScopeMenu()
+        {
+            var menu = new ContextMenu();
+
+            var iItem = ColorMenuItem(Loc.Instance.Text("ScopeTraceI"), _scopeIColor,
+                (s, e) => PickColor("Spectrum", SkinKey("ScopeIColor"), _scopeIColor, c =>
+                {
+                    _scopeIColor = c;
+                    Scope.ITraceColor = c;
+                }));
+
+            var qItem = ColorMenuItem(Loc.Instance.Text("ScopeTraceQ"), _scopeQColor,
+                (s, e) => PickColor("Spectrum", SkinKey("ScopeQColor"), _scopeQColor, c =>
+                {
+                    _scopeQColor = c;
+                    Scope.QTraceColor = c;
+                }));
+
+            var bgItem = ColorMenuItem(Loc.Instance.Text("BackColor"), _scopeBackColor,
+                (s, e) => PickColor("Spectrum", SkinKey("ScopeBackColor"), _scopeBackColor, c =>
+                {
+                    _scopeBackColor = c;
+                    Scope.BackgroundColor = c;
+                }));
+
+            menu.Items.Add(iItem);
+            menu.Items.Add(qItem);
+            menu.Items.Add(bgItem);
+            menu.Items.Add(new Separator());
+            menu.Items.Add(MakePointInfoItem());
+
+            menu.Opened += (s, e) =>
+            {
+                UpdateColorSwatch(iItem, _scopeIColor);
+                UpdateColorSwatch(qItem, _scopeQColor);
+                UpdateColorSwatch(bgItem, _scopeBackColor);
+            };
+
+            return menu;
         }
 
         private MenuItem MakePointInfoItem()
@@ -1585,18 +1799,50 @@ namespace SdrWpf
             AudioScope.ShowPointInfo = _pointInfo;
         }
 
-        private ContextMenu MakeGraphMenu(string key, Func<SKColor> current, Action<SKColor> apply)
+        private ContextMenu MakeGraphMenu(string key, Func<SKColor> current, Action<SKColor> apply,
+                                          string? backKey = null, Func<SKColor>? currentBack = null,
+                                          Action<SKColor>? applyBack = null)
         {
             var menu = new ContextMenu();
             var colorItem = ColorMenuItem(Loc.Instance.Text("GraphColor"), current(),
-                (s, e) => PickColor("Spectrum", key, current(), apply));
+                (s, e) => PickColor("Spectrum", SkinKey(key), current(), apply));
 
             menu.Items.Add(colorItem);
+
+            MenuItem? backItem = null;
+            if (backKey != null && currentBack != null && applyBack != null)
+            {
+                backItem = ColorMenuItem(Loc.Instance.Text("BackColor"), currentBack(),
+                    (s, e) => PickColor("Spectrum", SkinKey(backKey), currentBack(), applyBack));
+
+                menu.Items.Add(backItem);
+            }
+
             menu.Items.Add(new Separator());
             menu.Items.Add(MakePointInfoItem());
 
-            // При каждом открытии подставляем актуальный цвет графика
-            menu.Opened += (s, e) => UpdateColorSwatch(colorItem, current());
+            // При каждом открытии подставляем актуальные цвета
+            menu.Opened += (s, e) =>
+            {
+                UpdateColorSwatch(colorItem, current());
+                if (backItem != null && currentBack != null) UpdateColorSwatch(backItem, currentBack());
+            };
+
+            return menu;
+        }
+
+        // Меню только с цветом фона (осциллограф и т.п.)
+        private ContextMenu MakeBackgroundMenu(string key, Func<SKColor> current, Action<SKColor> apply)
+        {
+            var menu = new ContextMenu();
+            var item = ColorMenuItem(Loc.Instance.Text("BackColor"), current(),
+                (s, e) => PickColor("Spectrum", SkinKey(key), current(), apply));
+
+            menu.Items.Add(item);
+            menu.Items.Add(new Separator());
+            menu.Items.Add(MakePointInfoItem());
+
+            menu.Opened += (s, e) => UpdateColorSwatch(item, current());
 
             return menu;
         }
@@ -3651,12 +3897,8 @@ namespace SdrWpf
             _iqFill = IniFile.GetInt("Display", "IqFill", 1) != 0;
             _pointInfo = IniFile.GetInt("UI", "PointInfo", 0) != 0;
 
-            // Цвета спектров (как в WinForms: [Spectrum] R,G,B)
-            _spectrumColor = ParseSkColor(IniFile.Get("Spectrum", "FullSpectrumColor", ""), _spectrumColor);
-            _audioSpectrumColor = ParseSkColor(IniFile.Get("Spectrum", "AudioSpectrumColor", ""), _audioSpectrumColor);
-            _audioScopeColor = ParseSkColor(IniFile.Get("Spectrum", "AudioScopeColor", ""), _audioScopeColor);
-            _iColor = ParseSkColor(IniFile.Get("Spectrum", "IChannelColor", ""), _iColor);
-            _qColor = ParseSkColor(IniFile.Get("Spectrum", "QChannelColor", ""), _qColor);
+            // Цвета спектров (как в WinForms: [Spectrum] R,G,B) — отдельно для скина
+            LoadGraphColors();
 
             // Цвета индикатора частоты
             _freqDigitColor = ParseSkColor(IniFile.Get("UI", "FreqColor", ""), _freqDigitColor);
@@ -3704,7 +3946,7 @@ namespace SdrWpf
             _audioScopeSens = Math.Clamp(IniFile.GetDouble("UI", "AudioScopeSens", 50), 0, 100);
 
             int audioFft = IniFile.GetInt("UI", "AudioFft", 1024);
-            _audioFftSize = audioFft is 512 or 1024 or 2048 or 4096 or 8192 ? audioFft : 1024;
+            _audioFftSize = audioFft is 512 or 1024 or 2048 or 4096 or 8192 or 16384 ? audioFft : 1024;
 
             _lpfEnabled = IniFile.GetInt("Filtering", "DigitalLpfEnabled", 0) != 0;
 
@@ -3855,11 +4097,8 @@ namespace SdrWpf
             IniFile.Set("UI", "AudioScopeTime", _audioScopeTime);
             IniFile.Set("UI", "AudioScopeSens", _audioScopeSens);
 
-            IniFile.Set("Spectrum", "FullSpectrumColor", $"{_spectrumColor.Red},{_spectrumColor.Green},{_spectrumColor.Blue}");
-            IniFile.Set("Spectrum", "AudioSpectrumColor", $"{_audioSpectrumColor.Red},{_audioSpectrumColor.Green},{_audioSpectrumColor.Blue}");
-            IniFile.Set("Spectrum", "AudioScopeColor", $"{_audioScopeColor.Red},{_audioScopeColor.Green},{_audioScopeColor.Blue}");
-            IniFile.Set("Spectrum", "IChannelColor", $"{_iColor.Red},{_iColor.Green},{_iColor.Blue}");
-            IniFile.Set("Spectrum", "QChannelColor", $"{_qColor.Red},{_qColor.Green},{_qColor.Blue}");
+            // Цвета графиков (линии и фоны) — отдельно для каждого скина
+            SaveGraphColors();
 
             // Демодуляция
             IniFile.Set("Demod", "Bandwidth", _demod.BandwidthHz);

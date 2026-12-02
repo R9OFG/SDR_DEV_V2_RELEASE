@@ -22,7 +22,7 @@ namespace SdrWpf.Controls
         private double _sensitivity = 1.0;
         private bool _autoScale = true;
 
-        private static readonly SKColor BgColor = new(0x08, 0x0A, 0x0E);
+        private SKColor _bgColor = new SKColor(0x08, 0x0A, 0x0E);
         private static readonly SKColor GridColor = new(0x1C, 0x22, 0x2E);
         private static readonly SKColor CenterColor = new(0x50, 0x58, 0x66);
         private static readonly SKColor DefaultWaveColor = new(0x00, 0xE5, 0xFF);
@@ -57,10 +57,21 @@ namespace SdrWpf.Controls
 
         public void SetStyle(SKColor color) => WaveColor = color;
 
+        /// <summary>Цвет фона графика.</summary>
+        public SKColor BackgroundColor
+        {
+            get => _bgColor;
+            set
+            {
+                if (_bgColor == value) return;
+                _bgColor = value;
+                InvalidateVisual();
+            }
+        }
+
         public bool ShowPointInfo
         {
-            get => _showPointInfo;
-            set
+            get => _showPointInfo;            set
             {
                 if (_showPointInfo == value) return;
                 _showPointInfo = value;
@@ -166,7 +177,7 @@ namespace SdrWpf.Controls
         private void OnPaint(object? sender, SKPaintSurfaceEventArgs e)
         {
             var canvas = e.Surface.Canvas;
-            canvas.Clear(BgColor);
+            canvas.Clear(_bgColor);
 
             int w = e.Info.Width;
             int h = e.Info.Height;
@@ -267,13 +278,14 @@ namespace SdrWpf.Controls
             if (_showPointInfo && _hasMouse)
             {
                 float mx = Math.Clamp(_mouseX, 0, w);
-                float my = Math.Clamp(_mouseY, 0, h);
 
                 int idx = (int)Math.Round((double)mx / w * (visible - 1));
                 idx = Math.Clamp(idx, 0, visible - 1);
 
                 float amp = _view[idx];
                 double tMs = (double)idx / _sampleRate * 1000.0;
+
+                float my = Math.Clamp(_mouseY, 0, h);
 
                 using (var cursorPaint = new SKPaint
                 {
@@ -288,8 +300,13 @@ namespace SdrWpf.Controls
                 }
 
                 // Фиксированная ширина полей — метка не дёргается при смене значений
+                // Основное — координаты курсора (время + амплитуда по Y),
+                // в скобках — значение сигнала в этой точке времени.
+                float aCursor = mean + (h / 2f - my) / Math.Max(0.000001f, gain * (h / 2f));
+
                 string text = "t = " + tMs.ToString("F2", System.Globalization.CultureInfo.InvariantCulture).PadLeft(8)
-                            + " ms   A = " + amp.ToString("F3", System.Globalization.CultureInfo.InvariantCulture).PadLeft(7);
+                            + " ms   A = " + (aCursor * 100f).ToString("F1", System.Globalization.CultureInfo.InvariantCulture).PadLeft(7)
+                            + " %   (Sig. " + (amp * 100f).ToString("F1", System.Globalization.CultureInfo.InvariantCulture).PadLeft(7) + " %)";
 
                 using var pointPaint = new SKPaint
                 {
