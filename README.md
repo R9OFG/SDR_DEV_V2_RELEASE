@@ -59,57 +59,6 @@ WPF-клиент на .NET 8 с графикой SkiaSharp: водопад, сп
   <img src="DOCS/images/app-05.png" width="100%" alt="SDR_DEV_WPF: аудио-анализ и настройки">
 </p>
 
-### Сборка
-
-```powershell
-cd sources
-dotnet build SDR_DEV_WPF.sln -c Release
-```
-
-Публикация одним exe:
-
-```powershell
-dotnet publish App.Wpf\App.Wpf.csproj -c Release -r win-x64 `
-  --self-contained false -p:PublishSingleFile=true `
-  -p:IncludeNativeLibrariesForSelfExtract=true `
-  -o ..\release\App.Wpf
-```
-
----
-
-## Прошивка
-
-- STM32H723ZGT6, два АЦП I/Q 16 бит, 96 кГц.
-- Si5351A — CLK0 RX, CLK1 TX.
-- ST7789 170×320, энкодер, 4 кнопки, PTT на PC5.
-- W25Q64 — настройки, коэффициенты коррекций и память диапазонов.
-- USB: **UAC1 + один CDC**.
-- На одном COM-порту:
-  - CAT Kenwood TS-2000 (WSJT-X, JTDX, fldigi, HRD, Log4OM, N1MM+);
-  - сервисный протокол приложения `@...;`.
-- CAT: `FA`, `FB`, `MD`, `IF`, `TX`, `RX`, `SP`, `SM` и др.
-- Сервисные команды: `@STAT`, `@GET`, `@SET` — уровень, коррекции, диапазон, настройки Si5351, PTT.
-- Защита PTT: надзор за PTT приложения, авто-RX при USB unmount/suspend, ограничение непрерывной CAT-передачи.
-
-> Полярная модуляция TX вынесена в отдельный проект и в этой прошивке не используется.
-
-<p align="center">
-  <img src="DOCS/images/pcb.png" width="760" alt="Печатные платы SDR-DEV v2.0">
-</p>
-
-### Сборка прошивки
-
-Требуются CMake ≥ 3.20, Ninja и GNU Arm Embedded GCC.
-
-```powershell
-cd sources\Firmware
-.\build.ps1
-```
-
-Результат — в `sources\Firmware\build\`: `.elf`, `.hex`, `.bin`, `.map`.
-
-Можно открыть проект и в STM32CubeIDE (`.cproject` сохранён).
-
 ---
 
 ## Релизы
