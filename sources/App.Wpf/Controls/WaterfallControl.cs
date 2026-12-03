@@ -220,7 +220,7 @@ namespace SdrWpf.Controls
             canvas.DrawText(text, bx, by, textPaint);
         }
 
-        // Палитра как в WinForms-версии: тёмно-синий → голубой → жёлтый → красный
+        // Палитра как в WinForms-версии: темно-синий → голубой → желтый → красный
         private static SKColor[] BuildPalette()
         {
             var pal = new SKColor[256];

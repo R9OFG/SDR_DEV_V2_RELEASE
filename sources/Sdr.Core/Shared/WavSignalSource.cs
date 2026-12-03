@@ -29,7 +29,7 @@ namespace SDR_DEV_APP
         private bool isPaused;                              // Флаг паузы
         private readonly ManualResetEvent pauseEvent = new(true); // Событие управления паузой (true = не в паузе)
 
-        // Событие новых отсчётов I/Q (вызывается при поступлении данных)
+        // Событие новых отсчетов I/Q (вызывается при поступлении данных)
         public event Action<float[], float[]>? SamplesAvailable;
 
         // Событие ошибки захвата/воспроизведения (реализация интерфейса ISignalSource)
@@ -299,7 +299,7 @@ namespace SDR_DEV_APP
                                 Thread.SpinWait(10);
                             }
                         }
-                        // Если remainingTicks <= 0 — пропускаем задержку (отстаём, но не накапливаем долг)
+                        // Если remainingTicks <= 0 — пропускаем задержку (отстаем, но не накапливаем долг)
                     }
                 }
             }
@@ -315,7 +315,7 @@ namespace SDR_DEV_APP
             }
             finally
             {
-                // Вызов события завершения ТОЛЬКО при отключённом зацикливании
+                // Вызов события завершения ТОЛЬКО при отключенном зацикливании
                 if (!Loop && audioReader != null && !token.IsCancellationRequested)
                 {
                     if (audioReader.Position >= audioReader.Length)
@@ -331,7 +331,7 @@ namespace SDR_DEV_APP
 
         #region Вспомогательные методы
 
-        // Чтение PCM отсчёта разной разрядности в нормализованный float [-1.0, +1.0]
+        // Чтение PCM отсчета разной разрядности в нормализованный float [-1.0, +1.0]
         private static float ReadPcmSample(byte[] buffer, int offset, int bitsPerSample)
         {
             switch (bitsPerSample)

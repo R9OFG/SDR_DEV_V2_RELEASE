@@ -227,7 +227,7 @@ namespace SDR_DEV_APP
             }
         }
 
-        #region Команды устройства (обёртки)
+        #region Команды устройства (обертки)
 
         public void CmdTim8Pwm(bool on) => SendCommand($"@SET TIM8 {(on ? 1 : 0)}");
         public void CmdTim15Pwm(bool on) => SendCommand($"@SET TIM15 {(on ? 1 : 0)}");

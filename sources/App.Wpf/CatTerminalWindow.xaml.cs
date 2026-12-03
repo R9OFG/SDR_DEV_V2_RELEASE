@@ -51,7 +51,7 @@ namespace SdrWpf
             TxtLog.ScrollToEnd();
         }
 
-        // Выделение слова под курсором, как в WinForms; двойной клик ещё и копирует
+        // Выделение слова под курсором, как в WinForms; двойной клик еще и копирует
         private void TxtLog_PreviewMouseLeftButtonDown(object sender, MouseButtonEventArgs e)
         {
             // клики по полосе прокрутки не перехватываем

@@ -12,14 +12,14 @@
     <Version>2.0.1-beta</Version>
     <InformationalVersion>2.0.1 beta</InformationalVersion>
     <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
-    <ApplicationIcon>..\App\sound-wave.ico</ApplicationIcon>
+    <ApplicationIcon>Assets\sound-wave.ico</ApplicationIcon>
   </PropertyGroup>
 
   <ItemGroup>
     <PackageReference Include="SkiaSharp.Views.WPF" Version="2.88.8" />
   </ItemGroup>
 
-  <!-- Шрифты DSEG7 (SIL OFL 1.1) кладём рядом с exe -->
+  <!-- Шрифты DSEG7 (SIL OFL 1.1) кладем рядом с exe -->
   <ItemGroup>
     <EmbeddedResource Include="Fonts\DSEG7Classic-Bold.ttf" />
     <EmbeddedResource Include="Fonts\DSEG7Modern-Bold.ttf" />

@@ -196,7 +196,7 @@ namespace SDR_DEV_APP
             return sum;
         }
 
-        // Расчёт коэффициентов КИХ ФНЧ с плоской АЧХ
+        // Расчет коэффициентов КИХ ФНЧ с плоской АЧХ
         public static float[] DesignFlatTopLpf(float cutoffHz, float sampleRate, int order)
         {
             float[] coeffs = new float[order + 1];
@@ -236,10 +236,10 @@ namespace SDR_DEV_APP
             // Защита: если фильтр не инициализирован — пропускаем
             if (coeffs.Length == 0 || iSamples.Length == 0) return;
 
-            int order = coeffs.Length - 1; // 127 для 128-отсчётного фильтра
+            int order = coeffs.Length - 1; // 127 для 128-отсчетного фильтра
             int n = iSamples.Length;
 
-            // Свёртка с использованием кольцевого буфера
+            // Свертка с использованием кольцевого буфера
             for (int i = 0; i < n; i++)
             {
                 float iOut = 0.0f;
@@ -250,7 +250,7 @@ namespace SDR_DEV_APP
                 filterBufferI[writeIdx] = iSamples[i];
                 filterBufferQ[writeIdx] = qSamples[i];
 
-                // Свёртка: читаем из буфера в обратном порядке (от текущего к старым)
+                // Свертка: читаем из буфера в обратном порядке (от текущего к старым)
                 for (int k = 0; k <= order; k++)
                 {
                     int readIdx = (writeIdx - k + order + 1) % (order + 1);
@@ -445,7 +445,7 @@ namespace SDR_DEV_APP
             int len = N + 1;
             int mid = N / 2;
 
-            // Проверяем необходимость пересчёта
+            // Проверяем необходимость пересчета
             bool changed = ssbHrCurrent == null ||
                            cachedBw != bw ||
                            cachedFs != fs ||
@@ -514,7 +514,7 @@ namespace SDR_DEV_APP
             }
         }
 
-        // Комплексная FIR свёртка для SSB
+        // Комплексная FIR свертка для SSB
         private static void ApplySsbComplexFIR(
             ReadOnlySpan<float> inI,
             ReadOnlySpan<float> inQ,
@@ -702,7 +702,7 @@ namespace SDR_DEV_APP
             return h;
         }
 
-        // Комплексная FIR свёртка для AM
+        // Комплексная FIR свертка для AM
         private static void ApplyComplexFIR(
             ReadOnlySpan<float> inI,
             ReadOnlySpan<float> inQ,
@@ -782,7 +782,7 @@ namespace SDR_DEV_APP
             fmDcPrevX = fmDcPrevY = 0f;
         }
 
-        // Пересчёт канального ФНЧ I/Q и DC-блокиратора под частоту дискретизации
+        // Пересчет канального ФНЧ I/Q и DC-блокиратора под частоту дискретизации
         private static void EnsureFmIqFilter(float sampleRate, float cutoff)
         {
             if (sampleRate <= 0f) return;
@@ -893,7 +893,7 @@ namespace SDR_DEV_APP
             phaseAccumulator = ph % (2.0 * Math.PI);
             if (phaseAccumulator < 0) phaseAccumulator += 2.0 * Math.PI;
 
-            // Предыдущий отсчёт переносим между блоками
+            // Предыдущий отсчет переносим между блоками
             if (!primed)
             {
                 prevI = mixI[0];
@@ -962,7 +962,7 @@ namespace SDR_DEV_APP
                 return;
             }
 
-            // Проверяем необходимость пересчёта фильтра
+            // Проверяем необходимость пересчета фильтра
             bool changed = Math.Abs(cutoff - cachedFmCutoff) > 0.1f || cachedFmFs != sampleRate;
             if (changed)
             {

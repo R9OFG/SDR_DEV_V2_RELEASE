@@ -12,7 +12,7 @@ namespace SdrWpf
 {
     /// <summary>
     /// Менеджер частот: вкладка «Свои частоты» (myfreq.csv) и вкладка EiBi
-    /// (сезонный файл расписаний eibispace.de). Двойной клик настраивает приёмник.
+    /// (сезонный файл расписаний eibispace.de). Двойной клик настраивает приемник.
     /// </summary>
     public partial class FrequencyManagerWindow : Window
     {
@@ -585,7 +585,7 @@ namespace SdrWpf
         {
             if (GridEiBi.SelectedItem is not EiBiRow row) return;
 
-            // вещательные станции — AM; мода не меняется, если её нет в списке
+            // вещательные станции — AM; мода не меняется, если ее нет в списке
             Tune(row.FreqKhz, "");
         }
 

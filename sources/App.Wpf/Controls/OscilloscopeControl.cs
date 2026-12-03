@@ -7,7 +7,7 @@ namespace SdrWpf.Controls
     public enum OscTriggerMode { None, IChannel, QChannel }
 
     /// <summary>
-    /// Простой двухканальный осциллограф I/Q: последние N отсчётов, авто-масштаб по амплитуде.
+    /// Простой двухканальный осциллограф I/Q: последние N отсчетов, авто-масштаб по амплитуде.
     /// </summary>
     public class OscilloscopeControl : SKElement
     {
@@ -30,7 +30,7 @@ namespace SdrWpf.Controls
         /// <summary>Частота дискретизации для оси времени.</summary>
         public double SampleRate { get; set; } = 48000;
 
-        /// <summary>Сколько отсчётов показывать (10 делений развёртки).</summary>
+        /// <summary>Сколько отсчетов показывать (10 делений развертки).</summary>
         public int VisibleSamples
         {
             get => _visibleSamples;
@@ -299,7 +299,7 @@ namespace SdrWpf.Controls
 
                     if (triggerIndex > 0)
                     {
-                        // Уточняем точку пересечения уровня между отсчётами,
+                        // Уточняем точку пересечения уровня между отсчетами,
                         // чтобы маркер стоял ровно на линии триггера
                         int prev = start + triggerIndex - 1;
                         if (prev >= BufferSize) prev -= BufferSize;
@@ -454,7 +454,7 @@ namespace SdrWpf.Controls
                 long now = Environment.TickCount64;
                 if (idx != _markerIdx || now - _markerStamp >= 200 || _markerText.Length == 0)
                 {
-                    // Фиксированная ширина полей — метка не дёргается при смене значений
+                    // Фиксированная ширина полей — метка не дергается при смене значений
                     _markerText = "I = " + FormatVoltage(wi[idx] * 3.3f, 8) + "   Q = "
                                 + FormatVoltage(wq[idx] * 3.3f, 8);
                     _markerIdx = idx;

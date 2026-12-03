@@ -28,7 +28,7 @@ namespace SDR_DEV_APP
         private bool isRunning;                             // Флаг активности вывода
         private byte[]? conversionBuffer;                   // Переиспользуемый буфер конвертации float → byte
 
-        // Порог заполнения буфера для срабатывания смягчённого дропа (95%)
+        // Порог заполнения буфера для срабатывания смягченного дропа (95%)
         private const float BUFFER_DROP_THRESHOLD = 0.95f;
 
         // Доля буфера, удаляемая при переполнении (25%)
@@ -147,7 +147,7 @@ namespace SDR_DEV_APP
             int byteCount = count * 2 * 4; // 2 канала × 4 байта на float
 
             // Защита от переполнения буфера
-            // При заполнении >95% удаляем 25% старых данных (смягчённый дроп вместо резкой очистки)
+            // При заполнении >95% удаляем 25% старых данных (смягченный дроп вместо резкой очистки)
             if (provider.BufferedBytes > provider.BufferLength * BUFFER_DROP_THRESHOLD)
             {
                 int bytesToDrop = (int)(provider.BufferLength * BUFFER_DROP_RATIO);
@@ -170,7 +170,7 @@ namespace SDR_DEV_APP
                 float iVal = swapIQ ? qSamples[i] : iSamples[i];
                 float qVal = swapIQ ? iSamples[i] : qSamples[i];
 
-                // Жёсткая защита от клиппинга (ограничение амплитуды)
+                // Жесткая защита от клиппинга (ограничение амплитуды)
                 iVal = Math.Clamp(iVal, -1.0f, 1.0f);
                 qVal = Math.Clamp(qVal, -1.0f, 1.0f);
 

@@ -35,7 +35,7 @@ namespace SdrWpf
 
             if (!double.IsNaN(left) && !double.IsNaN(top))
             {
-                // Не даём окну уехать за пределы виртуального экрана
+                // Не даем окну уехать за пределы виртуального экрана
                 double minLeft = SystemParameters.VirtualScreenLeft - Width + 120;
                 double maxLeft = SystemParameters.VirtualScreenLeft + SystemParameters.VirtualScreenWidth - 120;
                 double minTop = SystemParameters.VirtualScreenTop;

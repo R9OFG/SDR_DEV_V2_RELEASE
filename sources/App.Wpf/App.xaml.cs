@@ -36,7 +36,7 @@ namespace SdrWpf
 
             base.OnStartup(e);
 
-            // скин применяем до создания окна, чтобы не было вспышки тёмной темы
+            // скин применяем до создания окна, чтобы не было вспышки темной темы
             Skins.Apply(IniFile.Get("UI", "Skin", "Dark"));
 
             var window = new MainWindow();
