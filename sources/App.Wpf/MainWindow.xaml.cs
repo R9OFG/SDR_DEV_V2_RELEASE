@@ -117,7 +117,7 @@ namespace SdrWpf
 
         private bool _bandInit;
 
-        // После выбора любительского диапазона ждём VFO именно из его участка
+        // После выбора любительского диапазона ждем VFO именно из его участка
         private BandItem? _bandExpect;
         private DateTime _bandExpectUntil;
 
@@ -642,7 +642,7 @@ namespace SdrWpf
                 return;
             }
 
-            // Смена аудиоустройства на лету: если захват уже идёт —
+            // Смена аудиоустройства на лету: если захват уже идет —
             // автоматически перезапускаем его на вновь выбранном устройстве.
             if (_source != null && _source.IsRunning)
                 Dispatcher.BeginInvoke(new Action(StartCapture));
@@ -713,7 +713,7 @@ namespace SdrWpf
         }
 
         // Галка «Зациклить воспроизведение» — видна сразу, как только в списке
-        // выбран источник WAV, независимо от того, идёт воспроизведение или нет.
+        // выбран источник WAV, независимо от того, идет воспроизведение или нет.
         private void UpdateWavLoopVisibility()
         {
             if (ChkLoopWav == null || CmbDevice == null) return;
@@ -858,7 +858,7 @@ namespace SdrWpf
             {
                 if (_sdrAudioDemod)
                 {
-                    // Устройство уже отдаёт демодулированный звук — не демодулируем повторно,
+                    // Устройство уже отдает демодулированный звук — не демодулируем повторно,
                     // но применяем свой нотч/NNR и громкость
                     for (int k = 0; k < n; k++) buf[k] = i[k];
                     _demod.ProcessExternalAudio(buf.AsSpan(0, n), raw.AsSpan(0, n));
@@ -879,7 +879,7 @@ namespace SdrWpf
             }
             catch
             {
-                // не рвём захват из-за ошибки вывода
+                // не рвем захват из-за ошибки вывода
             }
             finally
             {
@@ -1241,7 +1241,7 @@ namespace SdrWpf
                     Waterfall.AddSpectrum(full, _wfRef - _wfRange, _wfRef);
                 }
 
-                // Диагностика: первые несколько отчётов
+                // Диагностика: первые несколько отчетов
                 if ((DateTime.Now - _lastDiag).TotalSeconds >= 2)
                 {
                     _lastDiag = DateTime.Now;
@@ -1863,7 +1863,7 @@ namespace SdrWpf
 
             if (_cat?.IsConnected == true)
             {
-                // ручная настройка снимает защёлку ±10 кГц
+                // ручная настройка снимает защелку ±10 кГц
                 ClearTuneShift();
                 UpdateShiftButtons();
 
@@ -1951,15 +1951,15 @@ namespace SdrWpf
 
             bool cat = _cat?.IsConnected == true;
 
-            // Любительский диапазон при подключённом SDR: МК восстановит
-            // последние сохранённые во флеше частоту и моду этого диапазона.
+            // Любительский диапазон при подключенном SDR: МК восстановит
+            // последние сохраненные во флеше частоту и моду этого диапазона.
             if (band.CatBand > 0 && cat)
             {
                 _demod.CenterHz = 0;
                 ClearTuneShift();
                 UpdateShiftButtons();
 
-                // Ждём VFO из этого участка; устаревшие @STAT игнорируем
+                // Ждем VFO из этого участка; устаревшие @STAT игнорируем
                 _bandExpect = band;
                 _bandExpectUntil = DateTime.Now.AddSeconds(3);
 
@@ -1967,7 +1967,7 @@ namespace SdrWpf
                 return;
             }
 
-            // Вещательный/CB (или SDR не подключён) — настраиваемся локально
+            // Вещательный/CB (или SDR не подключен) — настраиваемся локально
             ApplyBandLocally(band, cat);
         }
 
@@ -2097,7 +2097,7 @@ namespace SdrWpf
                 {
                     SyncFreeOffset();
 
-                    // Сохранённая галка «Перейти на 9995 кГц (USB)»:
+                    // Сохраненная галка «Перейти на 9995 кГц (USB)»:
                     // при подключении действительно уходим на 9995 в USB
                     if (_xtalGoTo9995)
                     {
@@ -2140,7 +2140,7 @@ namespace SdrWpf
                         if (ulong.TryParse(value, out ulong lo))
                         {
                             // После выбора диапазона принимаем только VFO
-                            // из его участка — иначе старый @STAT вернёт список назад
+                            // из его участка — иначе старый @STAT вернет список назад
                             if (_bandExpect != null)
                             {
                                 if (DateTime.Now > _bandExpectUntil)
@@ -2209,7 +2209,7 @@ namespace SdrWpf
                         bool wasTx = _txState;
                         _txState = value == "1";
 
-                        // После передачи — чистый старт приёма (без хвостов фильтров)
+                        // После передачи — чистый старт приема (без хвостов фильтров)
                         if (wasTx && !_txState) _demod.Reset();
 
                         UpdateButtons();
@@ -2290,7 +2290,7 @@ namespace SdrWpf
             if (sender is not Button { Tag: string mode }) return;
 
             // Повторное нажатие FM переключает полосу: FM ↔ FMN.
-            // Меняется только демодуляция в приложении, в устройство не шлём.
+            // Меняется только демодуляция в приложении, в устройство не шлем.
             if (mode == "FM" && _demod.Mode == DemodMode.FM)
             {
                 _fmNarrow = !_fmNarrow;
@@ -2563,7 +2563,7 @@ namespace SdrWpf
             TxtXtall.Text = hz.ToString(CultureInfo.InvariantCulture);
 
             // Прошивка после @SET XTAL всегда уходит на 9995 кГц (режим калибровки).
-            // Если галка не стоит — возвращаемся на прежнюю частоту приёма.
+            // Если галка не стоит — возвращаемся на прежнюю частоту приема.
             ulong keepFreq = _deviceLo != 0 ? _deviceLo : FreqDisplay.Value;
             bool goTo9995 = ChkXtal9995.IsChecked == true;
 
@@ -2571,7 +2571,7 @@ namespace SdrWpf
 
             if (goTo9995)
             {
-                // Даём устройству уйти на 9995 кГц и сразу принимаем это значение
+                // Даем устройству уйти на 9995 кГц и сразу принимаем это значение
                 _pendingLo = null;
                 _lastFreqEdit = DateTime.MinValue;
             }
@@ -2625,17 +2625,17 @@ namespace SdrWpf
             }
             else if (_freqBefore9995 is ulong back)
             {
-                // галку сняли — возвращаемся на частоту, которая была до неё
+                // галку сняли — возвращаемся на частоту, которая была до нее
                 TuneFrequency(back);
             }
         }
 
-        // Перестройка приёмника с подтверждением частоты через @STAT
+        // Перестройка приемника с подтверждением частоты через @STAT
         private void TuneFrequency(ulong hz)
         {
             if (_cat?.IsConnected != true) return;
 
-            // ручная перестройка снимает защёлку ±10 кГц
+            // ручная перестройка снимает защелку ±10 кГц
             ClearTuneShift();
             UpdateShiftButtons();
 
@@ -3077,7 +3077,7 @@ namespace SdrWpf
             SaveTuneShift();
         }
 
-        // Кнопки ±10 кГц: сдвигают якорь/полосу приёма на ±10 кГц внутри спектра,
+        // Кнопки ±10 кГц: сдвигают якорь/полосу приема на ±10 кГц внутри спектра,
         // а VFO — в противоположную сторону, поэтому частота на дисплее не меняется.
         private void BtnCenterShift_Click(object sender, RoutedEventArgs e)
         {
@@ -3110,7 +3110,7 @@ namespace SdrWpf
             SaveTuneShift();
         }
 
-        // Снять защёлку при ручной настройке (якорь не трогаем)
+        // Снять защелку при ручной настройке (якорь не трогаем)
         private void ClearTuneShift()
         {
             if (_shiftMode == ShiftMode.None && _tuneShift == 0 && _baseLo == 0) return;
@@ -3153,7 +3153,7 @@ namespace SdrWpf
         {
             if (BtnPlus10k == null || BtnMinus10k == null) return;
 
-            // Подсветка — через Tag="active" (шаблон FlatButton берёт
+            // Подсветка — через Tag="active" (шаблон FlatButton берет
             // акцентную кисть по DynamicResource и сама обновляется при смене темы)
             if (BtnCenter != null)
                 BtnCenter.Tag = _shiftMode == ShiftMode.Center ? "active" : null;
@@ -3371,7 +3371,7 @@ namespace SdrWpf
         }
 
         /// <summary>
-        /// Частота самого сильного тонального пика в полосе, приведённая
+        /// Частота самого сильного тонального пика в полосе, приведенная
         /// к частоте демодулированного звука (0 — пик не найден).
         /// </summary>
         private double FindNotchFreq(float[] spec, double fs, bool audioDomain)
@@ -3580,7 +3580,7 @@ namespace SdrWpf
 
                 // При смене моды — типовая полоса, как в WinForms.
                 // Первую синхронизацию с SSB не трогаем, чтобы не сбросить
-                // сохранённую пользователем полосу; для AM/FM ставим всегда.
+                // сохраненную пользователем полосу; для AM/FM ставим всегда.
                 if (changed && (_modeSeen || m is DemodMode.AM or DemodMode.FM))
                     ApplyModeBandwidth(m);
 
@@ -3691,7 +3691,7 @@ namespace SdrWpf
             }
         }
 
-        // ESC — переключение TX/RX: одно нажатие — передача, ещё одно — приём
+        // ESC — переключение TX/RX: одно нажатие — передача, еще одно — прием
         private void Window_KeyDown(object sender, KeyEventArgs e)
         {
             if (e.Key != Key.Escape) return;
@@ -3700,9 +3700,9 @@ namespace SdrWpf
             bool turnOn = !_txState;
             _cat.CmdPtt(turnOn);
 
-            // Не ждём следующего @STAT — сразу обновляем интерфейс
+            // Не ждем следующего @STAT — сразу обновляем интерфейс
             _txState = turnOn;
-            if (!turnOn) _demod.Reset();   // чистый старт приёма после передачи
+            if (!turnOn) _demod.Reset();   // чистый старт приема после передачи
             UpdateButtons();
             e.Handled = true;
         }
@@ -3713,7 +3713,7 @@ namespace SdrWpf
             if (BtnPtt.IsMouseCaptured) BtnPtt.ReleaseMouseCapture();
         }
 
-        // Если кнопку отпустили вне её (или она стала недоступна) — обязательно снимаем PTT
+        // Если кнопку отпустили вне ее (или она стала недоступна) — обязательно снимаем PTT
         private void BtnPtt_LostCapture(object sender, MouseEventArgs e)
         {
             if (_cat?.IsConnected == true) _cat.CmdPtt(false);
@@ -3784,9 +3784,9 @@ namespace SdrWpf
         {
             if (_cat?.IsConnected != true) return false;
 
-            // Менеджер задаёт частоту настройки (то, что на дисплее).
+            // Менеджер задает частоту настройки (то, что на дисплее).
             // Сдвиг демодуляции, заданный кнопками «В центр / −10 / +10»,
-            // сохраняем: VFO считаем с его учётом, а не сбрасываем в 0.
+            // сохраняем: VFO считаем с его учетом, а не сбрасываем в 0.
             long vfo = (long)hz - (long)Math.Round(_demod.CenterHz);
             vfo = Math.Clamp(vfo, 1_000_000L, 29_999_999L);
 
@@ -3833,7 +3833,7 @@ namespace SdrWpf
                 double vr = vl + SystemParameters.VirtualScreenWidth;
                 double vb = vt + SystemParameters.VirtualScreenHeight;
 
-                // Не даём окну уехать за пределы экрана
+                // Не даем окну уехать за пределы экрана
                 if (l >= vl - 50 && l <= vr - 100 && t >= vt - 50 && t <= vb - 100)
                 {
                     WindowStartupLocation = WindowStartupLocation.Manual;
@@ -3914,7 +3914,7 @@ namespace SdrWpf
                 _ => BottomView.Iq
             };
 
-            // Осциллограф: развёртка, усиление, триггер (как в WinForms)
+            // Осциллограф: развертка, усиление, триггер (как в WinForms)
             _scopeTime = Math.Clamp(IniFile.GetDouble("UI", "ScopeTimeDiv", 13), 0, 100);
             _scopeSens = Math.Clamp(IniFile.GetDouble("UI", "ScopeSens", 50), 0, 100);
             _scopeAuto = IniFile.GetInt("UI", "ScopeAuto", 1) != 0;
@@ -3950,7 +3950,7 @@ namespace SdrWpf
 
             _lpfEnabled = IniFile.GetInt("Filtering", "DigitalLpfEnabled", 0) != 0;
 
-            // Кнопки «В центр / ±10 кГц»: сохранённое состояние
+            // Кнопки «В центр / ±10 кГц»: сохраненное состояние
             ShiftMode savedMode = (ShiftMode)Math.Clamp(
                 IniFile.GetInt("UI", "TuneMode", (int)ShiftMode.Center), 0, 3);
             int tuneBase = IniFile.GetInt("UI", "TuneBaseLo", 0);

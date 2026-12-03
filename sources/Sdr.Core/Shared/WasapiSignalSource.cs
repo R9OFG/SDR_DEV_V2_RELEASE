@@ -26,12 +26,12 @@ namespace SDR_DEV_APP
         // Объект для потокобезопасного запуска/остановки
         private readonly object lockObj = new();
 
-        // Событие, вызываемое при поступлении новых I/Q отсчётов
+        // Событие, вызываемое при поступлении новых I/Q отсчетов
         public event Action<float[], float[]>? SamplesAvailable;
         // Событие ошибки захвата (для уведомления формы из безопасного потока)
         public event Action<string>? CaptureError;
 
-        // Текущая частота дискретизации (берётся из WaveFormat захвата)
+        // Текущая частота дискретизации (берется из WaveFormat захвата)
         public double SampleRate => capture?.WaveFormat.SampleRate ?? 0;
         // Флаг активности захвата
         public bool IsRunning { get; private set; }
@@ -58,7 +58,7 @@ namespace SDR_DEV_APP
             }
         }
 
-        // Обработчик входящих аудиоданных от NAudio — ЗАЩИЩЁН ОТ ИСКЛЮЧЕНИЙ
+        // Обработчик входящих аудиоданных от NAudio — ЗАЩИЩЕН ОТ ИСКЛЮЧЕНИЙ
         private void OnDataAvailable(object? sender, WaveInEventArgs e)
         {
             try
@@ -87,7 +87,7 @@ namespace SDR_DEV_APP
                     qList.Add(floats[i + 1]); // правый канал → Q
                 }
 
-                // Передаём данные подписчикам
+                // Передаем данные подписчикам
                 if (iList.Count > 0 && SamplesAvailable != null)
                 {
                     try
@@ -96,14 +96,14 @@ namespace SDR_DEV_APP
                     }
                     catch (Exception ex)
                     {
-                        // Уведомляем форму через событие — форма покажет MessageBox в своём потоке
+                        // Уведомляем форму через событие — форма покажет MessageBox в своем потоке
                         CaptureError?.Invoke($"Signal processing error: {ex.Message}");
                     }
                 }
             }
             catch (Exception ex)
             {
-                // Уведомляем форму через событие — форма покажет MessageBox в своём потоке
+                // Уведомляем форму через событие — форма покажет MessageBox в своем потоке
                 CaptureError?.Invoke($"Audio capture interrupted: {ex.Message}");
             }
         }

@@ -16,7 +16,7 @@ using MathNet.Numerics.IntegralTransforms;
 namespace SDR_DEV_APP
 {
     /// <summary>
-    /// NNR (Neural Noise Reduction, упрощённый speech mask):
+    /// NNR (Neural Noise Reduction, упрощенный speech mask):
     /// STFT 512/256 с окном Ханна, медленная оценка шума/несущих,
     /// винеровское подавление стационарного шума.
     /// Речь (быстро меняющаяся) сохраняется, стационарный шум и несущие
@@ -35,7 +35,7 @@ namespace SDR_DEV_APP
         private readonly float[] _noise = new float[Bins];
         private readonly Complex[] _fft = new Complex[N];
 
-        // Кольцевой буфер готовых (нормализованных) отсчётов для выдачи
+        // Кольцевой буфер готовых (нормализованных) отсчетов для выдачи
         private readonly float[] _ready = new float[N];
         private int _readyRead;
         private int _readyCount;
@@ -86,7 +86,7 @@ namespace SDR_DEV_APP
             {
                 float x = audio[i];
 
-                // 1. Выдаём готовый (задержанный) отсчёт
+                // 1. Выдаем готовый (задержанный) отсчет
                 if (_readyCount > 0)
                 {
                     audio[i] = _ready[_readyRead];
@@ -155,7 +155,7 @@ namespace SDR_DEV_APP
                 if (g < floorGain) g = floorGain;
                 if (g > 1f) g = 1f;
 
-                // Первый кадр пропускаем как есть (шум ещё не оценён)
+                // Первый кадр пропускаем как есть (шум еще не оценен)
                 if (firstFrame) g = 1f;
 
                 // Постоянную составляющую не трогаем
@@ -163,7 +163,7 @@ namespace SDR_DEV_APP
 
                 _fft[k] = new Complex(re * g, im * g);
 
-                // Сопряжённая симметрия для вещественного сигнала
+                // Сопряженная симметрия для вещественного сигнала
                 if (k > 0 && k < N / 2)
                     _fft[N - k] = Complex.Conjugate(_fft[k]);
             }
@@ -181,7 +181,7 @@ namespace SDR_DEV_APP
                 _outAcc[i] += y;
             }
 
-            // Первые Hop отсчётов готовы
+            // Первые Hop отсчетов готовы
             for (int i = 0; i < Hop; i++)
             {
                 float v = _outAcc[i];

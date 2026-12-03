@@ -60,7 +60,7 @@ WPF-клиент на .NET 8 с графикой SkiaSharp: водопад, сп
 
 - [Прошивка 2.0.0 beta (HEX)](release/Firmware/SDR_DEV_V2_2.0.0_beta.hex)
 - [Прошивка 2.0.0 beta (BIN)](release/Firmware/SDR_DEV_V2_2.0.0_beta.bin) — адрес `0x08000000`
-- [Релиз приложения SDR_DEV_WPF 2.0.1 beta — одним exe (02.12.2026)](https://github.com/R9OFG/SDR_DEV_V2_RELEASE/releases/tag/v2.0.1-beta)
+- [Релиз приложения SDR_DEV_WPF 2.0.1 beta — одним exe (03.12.2026)](https://github.com/R9OFG/SDR_DEV_V2_RELEASE/releases/tag/v2.0.1-beta)
 
 Для запуска WPF-приложения нужен **.NET 8 Desktop Runtime (x64)**.
 

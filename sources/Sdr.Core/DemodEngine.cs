@@ -16,7 +16,7 @@ namespace SDR_DEV_APP
     public enum DemodMode { LSB, USB, CW, FM, AM }
 
     /// <summary>
-    /// Тракт приёма: коррекции I/Q → демодуляция → АРУ → громкость.
+    /// Тракт приема: коррекции I/Q → демодуляция → АРУ → громкость.
     /// Логика перенесена из FrmMain (WinForms), состояние сохраняется между блоками.
     /// </summary>
     public sealed class DemodEngine
@@ -174,7 +174,7 @@ namespace SDR_DEV_APP
             _agcHangSamples = (int)(0.250f * f);
         }
 
-        /// <summary>Пересчёт сглаживания шумоподавителя под частоту дискретизации.</summary>
+        /// <summary>Пересчет сглаживания шумоподавителя под частоту дискретизации.</summary>
         private void RecalcSquelch(double fs)
         {
             float f = MathF.Max(1000f, (float)fs);
