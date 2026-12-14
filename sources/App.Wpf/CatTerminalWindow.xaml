@@ -23,8 +23,7 @@
                  FontFamily="Consolas" FontSize="11"
                  VerticalScrollBarVisibility="Auto"
                  HorizontalScrollBarVisibility="Auto"
-                 TextWrapping="NoWrap"
-                 PreviewMouseLeftButtonDown="TxtLog_PreviewMouseLeftButtonDown"/>
+                 TextWrapping="NoWrap"/>
 
         <Grid Grid.Row="1" Margin="0,8,0,0">
             <Grid.ColumnDefinitions>

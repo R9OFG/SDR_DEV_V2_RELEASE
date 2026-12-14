@@ -197,8 +197,8 @@ namespace SdrWpf.Controls
             }
 
             string freqText = Math.Abs(freq) < 1000
-                ? $"{freq:F0} Hz"
-                : $"{freq / 1000.0:+0.0;-0.0;0} kHz";
+                ? $"{freq,7:F0} Hz"
+                : $"{freq / 1000.0,6:+0.0;-0.0;0} kHz";
 
             // На водопаде показываем только частоту (уровень тут — по цвету, неточно)
             string text = $"Freq: {freqText}";
@@ -206,7 +206,7 @@ namespace SdrWpf.Controls
             using var textPaint = new SKPaint
             {
                 Color = new SKColor(0xDE, 0xE4, 0xEF),
-                TextSize = 10,
+                TextSize = GraphFonts.InfoSize,
                 IsAntialias = true,
                 Typeface = MonoTypeface
             };

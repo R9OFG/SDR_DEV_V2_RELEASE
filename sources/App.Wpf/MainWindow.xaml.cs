@@ -4,11 +4,13 @@ using System.Globalization;
 using System.IO;
 using System.IO.Ports;
 using System.Reflection;
+using System.Threading;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Media;
+using System.Windows.Media.Animation;
 using System.Windows.Threading;
 using NAudio.CoreAudioApi;
 using SkiaSharp;
@@ -55,6 +57,7 @@ namespace SdrWpf
         private double _audioScopeSens = 50.0;
         private bool _audioInit = true;
         private DateTime _lastWaterfall = DateTime.MinValue;
+        private long _lastSamplesTicks;
         private long _samplesDiag;
         private DateTime _lastDiag = DateTime.MinValue;
         private int _diagCount;
@@ -123,13 +126,87 @@ namespace SdrWpf
 
         private DispatcherTimer? _timer;
         private DispatcherTimer? _catPollTimer;
+        private DispatcherTimer? _txStatPollTimer;
+        private DispatcherTimer? _tciStateTimer;
+        private TciServer? _tci;
+        private bool _tciUiUpdating;
+        private int _tciPort = 50001;
+        private int _tciTrx = 2;
+        private string _tciBind = "127.0.0.1";
+
+        // Режим TCI: сервер (наш SDR) или клиент (внешний TCI, IQ).
+        private TciClient? _tciClient;
+        private bool _tciClientMode;
+        private int _tciIqRate;
+        private string _tciClientHost = "127.0.0.1";
+        private int _tciClientPort = 50001;
+        private string _tciClientError = "";
+        private bool _tciClientConnecting;
+        private bool _tciIconPulsing;
+        private bool _tciModeUiUpdating;
+
+        // Ошибки CAT: показываем окно, но не спамим одинаковыми сообщениями.
+        private string _lastCatError = "";
+        private DateTime _lastCatErrorAt;
+        private bool _uacSsbWarned;
         private ParamsWindow? _paramsWindow;
+        private TxSetupWindow? _txSetupWindow;
         private DateTime _lastFreqEdit = DateTime.MinValue;
         private ulong? _pendingLo;
         private DateTime _pendingSince = DateTime.MinValue;
         private CAT? _cat;
-        private bool _txState;
-        private FreqDisplayStyle _freqStyle = FreqDisplayStyle.Segment7;
+        private volatile bool _txState;
+
+        // Фильтр монитора TX (только показ): срез по BWH, чтобы убрать
+        // шумовую полку до 4 кГц и показать реальную полосу передачи.
+        private const int TxMonFilterTaps = 511;
+        private float[] _txMonCoeffs = Array.Empty<float>();
+        private readonly float[] _txMonState = new float[TxMonFilterTaps];
+        private int _txMonPos;
+        private int _txMonFc = -1;
+        private bool _txMonActive;
+
+        // ФВЧ 200 Гц (как в SSB-тракте): монитор микрофона показывает
+        // полосу 200…BWH, без НЧ-гула исходника.
+        private float _txMonHpB0, _txMonHpB1, _txMonHpB2, _txMonHpA1, _txMonHpA2;
+        private float _txMonHpX1, _txMonHpX2, _txMonHpY1, _txMonHpY2;
+        private bool _txMonHpReady;
+
+        // Параметры со страниц настроек МК (для сводки в окне параметров)
+        private int _sdrSMetr = 55;
+        private int _sdrPlotTop = 5;
+        private int _sdrPlotRange = 70;
+        private int _sdrBacklight;
+        private bool _backlightInit = true;
+
+        // Подавление устаревших @STAT сразу после записи значения пользователем
+        private DateTime _ampHoldUntil = DateTime.MinValue;
+        private DateTime _phHoldUntil = DateTime.MinValue;
+        private DateTime _smetrHoldUntil = DateTime.MinValue;
+        private DateTime _plotTopHoldUntil = DateTime.MinValue;
+        private DateTime _plotRangeHoldUntil = DateTime.MinValue;
+
+        // Пользователь редактирует поле: не перетираем ввод ответом @STAT
+        private DateTime _ampEditUntil = DateTime.MinValue;
+        private DateTime _phEditUntil = DateTime.MinValue;
+        private DateTime _smetrEditUntil = DateTime.MinValue;
+        private DateTime _plotTopEditUntil = DateTime.MinValue;
+        private DateTime _plotRangeEditUntil = DateTime.MinValue;
+
+        // Опорная частота: защита от устаревшего @STAT
+        private DateTime _xtalHoldUntil = DateTime.MinValue;
+        private DateTime _xtalEditUntil = DateTime.MinValue;
+        private DispatcherTimer? _xtalWheelTimer;
+        private ulong _xtalWheelPending;
+
+        // Режим настройки: защита переключателя от устаревшего @STAT
+        private DateTime _setupModeHoldUntil = DateTime.MinValue;
+        private bool _setupModeWasCapturing;
+
+        // Живое применение коррекций I/Q при вводе (без записи во флеш)
+        private DispatcherTimer? _corrLiveTimer;
+        private bool _corrLiveAmpPending;
+        private bool _corrLivePhPending;        private FreqDisplayStyle _freqStyle = FreqDisplayStyle.Segment7;
         private bool _modeSeen;
 
         // FM: узкая полоса (FMN) — переключается повторным нажатием кнопки FM
@@ -197,6 +274,10 @@ namespace SdrWpf
         private readonly DemodEngine _demod = new();
         private WasapiAudioOutput? _audioOut;
 
+        // Мостик «микрофон ПК → SDR» (UAC OUT). При старте всегда выключен.
+        private MicBridge? _micBridge;
+        private string _micDeviceId = "";
+
         // Цвета как в WinForms-версии (ChangedParams) — меняются по двойному клику
         private SKColor _spectrumColor = new SKColor(0x20, 0xB2, 0xAA); // LightSeaGreen
         private SKColor _audioSpectrumColor = new SKColor(0x20, 0xB2, 0xAA);
@@ -217,12 +298,30 @@ namespace SdrWpf
         // Лучи осциллографа I/Q
         private SKColor _scopeIColor = new SKColor(0xFF, 0xD2, 0x3F);
         private SKColor _scopeQColor = new SKColor(0x00, 0xE5, 0xFF);
+
+        // Цвета S-метра (меняются из меню ПКМ)
+        private SKColor _smBackColor = new SKColor(0x08, 0x0A, 0x0E);
+        private SKColor _smLow5Color = new SKColor(0x5C, 0xEA, 0x46); // S1…S5
+        private SKColor _smLowColor = new SKColor(0x5C, 0xEA, 0x46);   // S5…S9
+        private SKColor _smHigh1Color = new SKColor(0xFF, 0x3B, 0x30); // от S9
+        private SKColor _smHigh2Color = new SKColor(0xFF, 0x3B, 0x30); // от S9+10
+        private SKColor _smHigh3Color = new SKColor(0xFF, 0x3B, 0x30); // от S9+20
+        private SKColor _smHigh4Color = new SKColor(0xFF, 0x3B, 0x30); // от S9+30
+        private SKColor _smDimColor = new SKColor(0x18, 0x1E, 0x26);   // незажжённые сегменты
+        private SKColor _smNeedleColor = new SKColor(0xFF, 0x6B, 0x5A); // риска текущего уровня
+        private SKColor _smPeakColor = new SKColor(0xFF, 0xC1, 0x3A);  // риска пика
+        private bool _smLabelsAbove;                                    // цифры над шкалой
+        private bool _smHorizontal;                                     // горизонтальная шкала
         private bool _specFill = true;
         private bool _iqFill = true;
         private bool _pointInfo;
 
         // USB-аудио SDR: false = I/Q, true = Demod (уже демодулированный звук)
         private bool _sdrAudioDemod;
+        private int _txBwHigh = 2800;   // верхняя граница TX-полосы из @TXSTAT
+        private int _txAmp, _txPeak;    // огибающая TX из @TXSTAT
+        private int _txTick;            // фактический такт TX, отсчётов/с
+        private bool _txTone, _txUac;   // активный источник TX
         private bool _audioIqInit = true;
         private bool _agcInit = true;
 
@@ -240,7 +339,7 @@ namespace SdrWpf
         private bool _processingInit = true;
         private double _appNotchFreq;
         private double _nnrStrength = 70;
-        private float _smPeakDb = -121f;
+        private float _smPeakDb = -127f;
         private DateTime _lastAutoNotch = DateTime.MinValue;
 
         public MainWindow()
@@ -253,6 +352,11 @@ namespace SdrWpf
         // ==================================================================
         private void Window_Loaded(object sender, RoutedEventArgs e)
         {
+            // Режим TCI читаем ДО инициализации CAT/захвата: в режиме клиента
+            // не подключаемся к нашему SDR и не запускаем захват.
+            _tciClientMode = string.Equals(IniFile.Get("TCI", "Mode", "Server"), "Client",
+                                           StringComparison.OrdinalIgnoreCase);
+
             UpdateDeviceInfo();
 
             Spectrum.SetStyle(_spectrumColor, centerZero: !_sdrAudioDemod);
@@ -265,6 +369,11 @@ namespace SdrWpf
             Waterfall.FrequencyPicked += OnFrequencyPicked;
             FreqDisplay.ValueChanged += OnFrequencyWheel;
 
+            // Колесо мыши не должно менять частоту во время передачи.
+            FreqDisplay.PreviewMouseWheel += BlockTuningWheel;
+            Spectrum.PreviewMouseWheel += BlockTuningWheel;
+            Waterfall.PreviewMouseWheel += BlockTuningWheel;
+
             // Цвет спектра меняется двойным кликом, как в WinForms
             Spectrum.MouseLeftButtonDown += Spectrum_DoubleClick;
             SpectrumI.MouseLeftButtonDown += SpectrumI_DoubleClick;
@@ -275,6 +384,15 @@ namespace SdrWpf
             {
                 slider.PreviewMouseWheel += Slider_PreviewMouseWheel;
                 slider.PreviewMouseLeftButtonDown += Slider_PreviewMouseLeftButtonDown;
+            }
+
+            // Числовые поля коррекций: фильтр ввода и изменение колесом
+            foreach (var box in new[] { TxtAmp, TxtPh, TxtSMetr, TxtPlotTop, TxtPlotRange, TxtXtall })
+            {
+                box.PreviewMouseWheel += CorrectionBox_PreviewMouseWheel;
+                box.PreviewTextInput += NumericBox_PreviewTextInput;
+                box.TextChanged += CorrectionBox_TextChanged;
+                DataObject.AddPastingHandler(box, NumericBox_Pasting);
             }
 
             LoadSettings();
@@ -323,6 +441,11 @@ namespace SdrWpf
             CmbDrv.ItemsSource = new[] { "2 mA", "4 mA", "6 mA", "8 mA" };
             CmbDrv.SelectedIndex = 3;   // по умолчанию 8 мА (0x4F), как в WinForms
 
+            _backlightInit = true;
+            CmbBacklight.ItemsSource = BacklightItems();
+            CmbBacklight.SelectedIndex = 0;
+            _backlightInit = false;
+
             TxtAmp.Text = "1.000";
             TxtPh.Text = "0.0000";
             TxtXtall.Text = "";
@@ -355,25 +478,67 @@ namespace SdrWpf
             UpdateButtons();
             UpdateShiftButtons();
 
-            UpdateSMeter(-121f);
+            UpdateSMeter(-127f);
 
             _timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(33) };
             _timer.Tick += Timer_Tick;
             _timer.Start();
 
-            // Опрос состояния устройства (частота, мода, TX) — как в WinForms
-            _catPollTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(500) };
+            // Опрос состояния устройства (частота, мода, TX) — как в WinForms.
+            // Реже, чем раньше: каждый @STAT — это длинный ответ по USB CDC,
+            // который на ВЧ ловится как периодическая помеха на панораме.
+            _catPollTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(1500) };
             _catPollTimer.Tick += (s, e) =>
             {
                 if (_cat?.IsConnected == true) _cat.CmdStat();
             };
             _catPollTimer.Start();
 
+            // Редкий опрос TXSTAT: нужен, чтобы заметить автопуск маршрута
+            // PC -> SSB от WSJT-X/JTDX и один раз показать предупреждение.
+            // 1.5 с — компромисс: AMP/PEAK обновляются, но USB CDC не сыпет
+            // длинными ответами каждые 0.5 с.
+            _txStatPollTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(1500) };
+            _txStatPollTimer.Tick += (s, e) =>
+            {
+                if (_cat?.IsConnected == true && _deviceIdentified)
+                    _cat.SendCommand("@GET TXSTAT");
+            };
+            _txStatPollTimer.Start();
+
+            // TCI-сервер: лог/скиммер берёт частоту и моду с SDR по TCP.
+            InitTciSettings();
+            _tciStateTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(250) };
+            _tciStateTimer.Tick += (s, e) => PushTciState();
+            _tciStateTimer.Start();
+
             Log("Готово. Выберите устройство захвата и нажмите «Старт».");
 
-            // Автостарт захвата
-            if (_autoStart)
-                Dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(StartCapture));
+            // Автостарт захвата: только если запомненный источник реально
+            // существует. Иначе не запускаем захват на случайном fallback-
+            // устройстве, которое выбрал LoadDevices().
+            bool savedSourceAvailable;
+            if (_wavSelected)
+            {
+                savedSourceAvailable = !string.IsNullOrEmpty(_wavPath) && File.Exists(_wavPath);
+            }
+            else
+            {
+                savedSourceAvailable = string.IsNullOrEmpty(_savedCaptureId) ||
+                                       _devices.Any(d => d.ID == _savedCaptureId);
+            }
+
+            if (_autoStart && !_tciClientMode)
+            {
+                if (savedSourceAvailable)
+                {
+                    Dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(StartCapture));
+                }
+                else
+                {
+                    Log("Запомненный источник захвата не найден — автозапуск пропущен.");
+                }
+            }
         }
 
         private void LoadDevices(string? preferId = null)
@@ -430,6 +595,14 @@ namespace SdrWpf
             {
                 _deviceInit = false;
             }
+        }
+
+        private void CmbOutput_SelectionChanged(object sender, SelectionChangedEventArgs e)
+        {
+            // В режиме TCI-клиента смена устройства вывода сразу перезапускает звук
+            if (!_tciClientMode) return;
+            int rate = Volatile.Read(ref _tciIqRate);
+            if (rate > 0) StartAudioOutput(rate);
         }
 
         private void LoadOutputDevices(string? preferId = null)
@@ -508,6 +681,7 @@ namespace SdrWpf
         // ==================================================================
         private void BtnStartStop_Click(object sender, RoutedEventArgs e)
         {
+            if (_tciClientMode) return;
             if (_source != null && _source.IsRunning)
             {
                 StopSource();
@@ -550,7 +724,11 @@ namespace SdrWpf
                     {
                         if (ReferenceEquals(_source, wav)) StopSource();
                     });
-                    wav.CaptureError += msg => Dispatcher.BeginInvoke(() => Log("wav: " + msg));
+                    wav.CaptureError += msg => Dispatcher.BeginInvoke(() =>
+                    {
+                        Log("wav: " + msg);
+                        if (ReferenceEquals(_source, wav)) StopSource();
+                    });
                     wav.Start();
 
                     _wavSource = wav;
@@ -562,7 +740,11 @@ namespace SdrWpf
                     var dev = _devices[CmbDevice.SelectedIndex - 1];
                     var wasapi = new WasapiSignalSource(dev);
                     wasapi.SamplesAvailable += OnSamples;
-                    wasapi.CaptureError += msg => Dispatcher.BeginInvoke(() => Log("audio: " + msg));
+                    wasapi.CaptureError += msg => Dispatcher.BeginInvoke(() =>
+                    {
+                        Log("audio: " + msg);
+                        if (ReferenceEquals(_source, wasapi)) StopSource();
+                    });
                     wasapi.Start();
 
                     src = wasapi;
@@ -570,6 +752,7 @@ namespace SdrWpf
                 }
 
                 _source = src;
+                Interlocked.Exchange(ref _lastSamplesTicks, DateTime.UtcNow.Ticks);
 
                 if (_lpfEnabled) RecalcDigitalLpf(src.SampleRate);
                 Scope.Clear();
@@ -818,10 +1001,159 @@ namespace SdrWpf
             catch { }
         }
 
+        // ==================================================================
+        // Мостик «микрофон ПК → SDR» (UAC OUT)
+        // ==================================================================
+        private (bool Enabled, string DeviceId) GetMicBridgeState()
+            => (_micBridge != null, _micDeviceId);
+
+        private void SetMicBridge(bool enabled, string? deviceId)
+        {
+            if (!string.IsNullOrEmpty(deviceId))
+            {
+                _micDeviceId = deviceId;
+                IniFile.Set("Mic", "DeviceId", deviceId);
+            }
+
+            if (enabled) StartMicBridge();
+            else StopMicBridge();
+
+            // Состояние храним для повторного открытия окна, но при старте
+            // приложения оно всё равно принудительно сбрасывается.
+            IniFile.Set("Mic", "Enabled", _micBridge != null ? 1 : 0);
+            UpdateMicBridgeIcon();
+            _txSetupWindow?.RefreshMicBridgeState();
+        }
+
+        private void UpdateMicBridgeIcon()
+        {
+            if (IcoMic == null) return;
+            IcoMic.Fill = _micBridge != null ? Brushes.Red : Brushes.Gray;
+        }
+
+        private void ToggleMicBridge()
+        {
+            if (_tciClientMode) return;
+            SetMicBridge(_micBridge == null, _micDeviceId);
+        }
+
+        private void BtnMicBridge_Click(object sender, RoutedEventArgs e)
+        {
+            ToggleMicBridge();
+        }
+
+        private void StartMicBridge()
+        {
+            StopMicBridge();
+
+            try
+            {
+                if (_mmEnum == null) _mmEnum = new MMDeviceEnumerator();
+
+                // Цель мостика — именно SDR (UAC1 OUT), а не выбранный
+                // пользователем выход для прослушивания.
+                var render = _mmEnum.EnumerateAudioEndPoints(DataFlow.Render, DeviceState.Active)
+                    .FirstOrDefault(d => d.FriendlyName.Contains("SDR", StringComparison.OrdinalIgnoreCase));
+
+                if (render == null)
+                {
+                    Log("Мостик: устройство SDR для вывода не найдено.");
+                    return;
+                }
+
+                MMDevice? mic = null;
+                if (!string.IsNullOrEmpty(_micDeviceId))
+                {
+                    mic = _mmEnum.EnumerateAudioEndPoints(DataFlow.Capture, DeviceState.Active)
+                        .FirstOrDefault(d => d.ID == _micDeviceId);
+                }
+
+                if (mic == null)
+                {
+                    try { mic = _mmEnum.GetDefaultAudioEndpoint(DataFlow.Capture, Role.Multimedia); }
+                    catch { }
+
+                    // Микрофоном не должен оказаться сам SDR (иначе петля).
+                    if (mic != null &&
+                        mic.FriendlyName.Contains("SDR", StringComparison.OrdinalIgnoreCase))
+                        mic = null;
+                }
+
+                if (mic == null)
+                {
+                    mic = _mmEnum.EnumerateAudioEndPoints(DataFlow.Capture, DeviceState.Active)
+                        .FirstOrDefault(d => !d.FriendlyName.Contains("SDR", StringComparison.OrdinalIgnoreCase));
+                }
+
+                if (mic == null)
+                {
+                    Log("Мостик: микрофон не найден.");
+                    return;
+                }
+
+                _micBridge = new MicBridge(mic, render);
+                _micBridge.SamplesAvailable += OnMicSamples;
+                _micBridge.Start();
+
+                _micDeviceId = mic.ID;
+                IniFile.Set("Mic", "DeviceId", _micDeviceId);
+
+                Log($"Мостик микрофона: {mic.FriendlyName} → {render.FriendlyName}");
+            }
+            catch (Exception ex)
+            {
+                try { _micBridge?.Dispose(); } catch { }
+                _micBridge = null;
+                Log("Мостик микрофона недоступен: " + ex.Message);
+            }
+        }
+
+        private void StopMicBridge()
+        {
+            var bridge = _micBridge;
+            _micBridge = null;
+            if (bridge == null) return;
+
+            try { bridge.SamplesAvailable -= OnMicSamples; } catch { }
+            try { bridge.Dispose(); } catch { }
+            Log("Мостик микрофона выключен.");
+        }
+
+        /// <summary>
+        /// Микрофонный мост: тот же поток, что уходит в SDR, показываем в
+        /// блоке АУДИО на TX. Фильтр по BWH применяем тут же (приложение
+        /// знает полосу передачи и не грузит МК монитором).
+        /// </summary>
+        private void OnMicSamples(float[] samples, int count)
+        {
+            if (!_txState || _micBridge == null || count <= 0) return;
+
+            if (!_txMonActive)
+            {
+                ResetTxMonitorFilter();
+                _txMonActive = true;
+            }
+
+            var span = samples.AsSpan(0, count);
+            ApplyTxMonitorFilter(span);
+            PushAudio(span);
+            if (_bottomView == BottomView.Audio) AudioScope.Append(samples, count);
+        }
+
         private void OnSamples(float[] i, float[] q)
         {
             int n = Math.Min(i.Length, q.Length);
             if (n <= 0) return;
+
+            Interlocked.Exchange(ref _lastSamplesTicks, DateTime.UtcNow.Ticks);
+
+            // В TX монитор аудио теперь берётся из микрофонного моста
+            // (OnMicSamples): МК больше не гоняет монитор в UAC1 IN.
+            // Комплексный спектр/водопад/Scope на TX не трогаем.
+            if (_txState)
+                return;
+
+            _txMonActive = false;
 
             // Цифровой КИХ-фильтр по входу (как "Digital FIR LPF" в WinForms)
             if (_lpfEnabled)
@@ -846,6 +1178,9 @@ namespace SdrWpf
                 }
             }
 
+            // В TX устройство отдаёт в UAC1 IN монитор TX-аудио: I = звук, Q = 0.
+            // Показываем его в блоке АУДИО (спектр + осциллограмма).
+            // (Обработка TX уже сделана выше, до комплексных буферов.)
             // Демодуляция и вывод звука (в потоке захвата).
             // Демодуляция выполняется всегда: аудио-анализ должен работать
             // и при выключенном/замьюченном аудиовыходе.
@@ -886,6 +1221,107 @@ namespace SdrWpf
                 ArrayPool<float>.Shared.Return(buf);
                 ArrayPool<float>.Shared.Return(raw);
             }
+        }
+
+        // ==================================================================
+        // Фильтр монитора TX (только отображение)
+        // ==================================================================
+        private void ResetTxMonitorFilter()
+        {
+            Array.Clear(_txMonState);
+            _txMonPos = 0;
+            _txMonHpX1 = _txMonHpX2 = _txMonHpY1 = _txMonHpY2 = 0f;
+        }
+
+        private void EnsureTxMonitorHighPass()
+        {
+            if (_txMonHpReady) return;
+
+            const double fs = 48000.0;
+            const double f0 = 200.0;
+            double w0 = 2.0 * Math.PI * f0 / fs;
+            double cw = Math.Cos(w0);
+            double sw = Math.Sin(w0);
+            double alpha = sw / (2.0 * 0.7071067811865476);
+            double a0 = 1.0 + alpha;
+
+            _txMonHpB0 = (float)((1.0 + cw) * 0.5 / a0);
+            _txMonHpB1 = (float)(-(1.0 + cw) / a0);
+            _txMonHpB2 = _txMonHpB0;
+            _txMonHpA1 = (float)(-2.0 * cw / a0);
+            _txMonHpA2 = (float)((1.0 - alpha) / a0);
+            _txMonHpReady = true;
+        }
+
+        private void EnsureTxMonitorFilter(int bwHigh)
+        {
+            // Срез чуть выше BWH: сам сигнал не подрезаем, а шумовую полку
+            // выше полосы передачи убираем. 48 кГц — частота монитора UAC.
+            int fc = Math.Clamp(bwHigh + 300, 500, 4000);
+            if (_txMonCoeffs.Length == TxMonFilterTaps && _txMonFc == fc) return;
+
+            const int N = TxMonFilterTaps;
+            var h = new float[N];
+            double center = (N - 1) * 0.5;
+            double fcn = fc / 48000.0;
+            double sum = 0.0;
+
+            for (int n = 0; n < N; n++)
+            {
+                double k = n - center;
+                double v = (k == 0.0) ? 2.0 * fcn
+                                      : Math.Sin(2.0 * Math.PI * fcn * k) / (Math.PI * k);
+                double w = 0.54 - 0.46 * Math.Cos(2.0 * Math.PI * n / (N - 1)); // Хэмминг
+                h[n] = (float)(v * w);
+                sum += v * w;
+            }
+
+            for (int n = 0; n < N; n++) h[n] = (float)(h[n] / sum);
+
+            _txMonCoeffs = h;
+            _txMonFc = fc;
+        }
+
+        private void ApplyTxMonitorFilter(Span<float> samples)
+        {
+            EnsureTxMonitorFilter(_txBwHigh);
+            EnsureTxMonitorHighPass();
+
+            float[] coeffs = _txMonCoeffs;
+            float[] state = _txMonState;
+            int taps = coeffs.Length;
+            int pos = _txMonPos;
+
+            float hb0 = _txMonHpB0, hb1 = _txMonHpB1, hb2 = _txMonHpB2;
+            float ha1 = _txMonHpA1, ha2 = _txMonHpA2;
+            float x1 = _txMonHpX1, x2 = _txMonHpX2;
+            float y1 = _txMonHpY1, y2 = _txMonHpY2;
+
+            for (int s = 0; s < samples.Length; s++)
+            {
+                // ФВЧ 200 Гц, затем КИХ-ФНЧ по BWH.
+                float x = samples[s];
+                float y = hb0 * x + hb1 * x1 + hb2 * x2 - ha1 * y1 - ha2 * y2;
+                x2 = x1; x1 = x;
+                y2 = y1; y1 = y;
+
+                state[pos] = y;
+
+                float acc = 0f;
+                int idx = pos;
+                for (int k = 0; k < taps; k++)
+                {
+                    acc += state[idx] * coeffs[k];
+                    if (--idx < 0) idx = taps - 1;
+                }
+
+                samples[s] = acc;
+                if (++pos >= taps) pos = 0;
+            }
+
+            _txMonHpX1 = x1; _txMonHpX2 = x2;
+            _txMonHpY1 = y1; _txMonHpY2 = y2;
+            _txMonPos = pos;
         }
 
         // ==================================================================
@@ -963,7 +1399,20 @@ namespace SdrWpf
             AudioSpectrum.SetData(view, fs, _audioRef, _audioRange);
 
             var (peak, peakFreq, _) = DSP.AnalyzeRealSpectrum(view, fs);
-            AudioSpectrum.SetInfo($"Peak {peak:F1} dBFS  {peakFreq:F0} Hz");
+            string src = _txState
+                ? (_micBridge != null ? "TX MIC"
+                    : (_txUac ? "TX PC" : _txTone ? "TX TONE" : "TX"))
+                : "RX";
+            string extra = "";
+            if (_txState)
+            {
+                extra = $"  AMP {_txAmp,3}/{_txPeak,3}";
+                // Такт TX должен быть 8000; заметное отклонение — причина
+                // искажений монитора, показываем его прямо в строке.
+                if (_txTick > 0 && Math.Abs(_txTick - 8000) > 200)
+                    extra += $"  TICK {_txTick,5}";
+            }
+            AudioSpectrum.SetInfo($"{src} | Peak {peak,6:F1} dBFS  {peakFreq,7:F0} Hz{extra}");
 
             UpdateAudioPassband();
             AudioScope.InvalidateVisual();
@@ -971,6 +1420,14 @@ namespace SdrWpf
 
         private void UpdateAudioPassband()
         {
+            if (_txState)
+            {
+                // В TX подсвечиваем реальную полосу передатчика: 200 Гц … BWH.
+                AudioSpectrum.SetAudioPassband(true, 200.0,
+                    Math.Min(Math.Max(200.0, _txBwHigh), 20000.0));
+                return;
+            }
+
             double bw = Math.Max(100.0, _demod.BandwidthHz);
             double lo = 0.0;
             double hi = Math.Min(bw, 20000.0);
@@ -1152,8 +1609,47 @@ namespace SdrWpf
         {
             if (_bottomView == BottomView.Scope) Scope.InvalidateVisual();
 
+            bool tci = _tciClientMode;
             var src = _source;
-            if (src == null || !src.IsRunning) return;
+
+            if (src == null && !tci) return;
+
+            if (src != null && !src.IsRunning)
+            {
+                // Источник остановился сам (ошибка/пропажа устройства),
+                // но объект ещё не убран — доводим остановку до конца.
+                StopSource();
+                return;
+            }
+
+            // В TX комплексный спектр/водопад не обновляем: UAC1 IN несёт
+            // монитор TX-аудио, а не I/Q. Блок АУДИО обновляем отдельно.
+            if (_txState)
+            {
+                if (_bottomView == BottomView.Audio)
+                    UpdateAudioAnalysis(tci ? SpectrumRate : (src?.SampleRate ?? 48000));
+                return;
+            }
+
+            // Источник мог исчезнуть без события ошибки (USB-аудио выдернули,
+            // драйвер замолчал). Не крутим водопад по старым данным — гасим
+            // захват, если новых отсчётов нет дольше 1,5 с.
+            // В режиме TCI-клиента источник — IQ-поток; StopSource не вызываем,
+            // просто ждём новые данные.
+            long lastTicks = Interlocked.Read(ref _lastSamplesTicks);
+            bool stale = lastTicks != 0 &&
+                DateTime.UtcNow.Ticks - lastTicks > TimeSpan.FromMilliseconds(1500).Ticks;
+
+            if (tci)
+            {
+                if (lastTicks == 0 || stale) return;
+            }
+            else if (stale)
+            {
+                Log("Источник захвата пропал — захват остановлен.");
+                StopSource();
+                return;
+            }
 
             int fft = _fftSize;
             var i = new float[fft];
@@ -1187,7 +1683,7 @@ namespace SdrWpf
                 for (int k = 0; k < full.Length; k++)
                     if (full[k] > peak) peak = full[k];
 
-                double fs = src.SampleRate;
+                double fs = tci ? SpectrumRate : (src?.SampleRate ?? 48000);
 
                 if (_bottomView == BottomView.Audio)
                     UpdateAudioAnalysis(fs);
@@ -1205,15 +1701,15 @@ namespace SdrWpf
                 SpectrumI.SetData(iSpec, fs, _iqRef, _iqRange);
                 SpectrumQ.SetData(qSpec, fs, _iqRef, _iqRange);
 
-                float smLevel = -121f;
+                float smLevel = -127f;
 
                 if (_sdrAudioDemod)
                 {
                     var (aPeak, aFreq, _) = DSP.AnalyzeRealSpectrum(iSpec, fs);
                     smLevel = aPeak;
-                    Spectrum.SetInfo($"USB audio | Peak {aPeak:F1} dB | {aFreq:F0} Hz");
-                    SpectrumI.SetInfo($"Audio Peak {aPeak:F1} dB  {aFreq:F0} Hz");
-                    SpectrumQ.SetInfo($"Audio Peak {aPeak:F1} dB  {aFreq:F0} Hz");
+                    Spectrum.SetInfo($"USB audio | Peak {aPeak,6:F1} dB | {aFreq,7:F0} Hz");
+                    SpectrumI.SetInfo($"Audio Peak {aPeak,6:F1} dB  {aFreq,7:F0} Hz");
+                    SpectrumQ.SetInfo($"Audio Peak {aPeak,6:F1} dB  {aFreq,7:F0} Hz");
                 }
                 else
                 {
@@ -1225,17 +1721,19 @@ namespace SdrWpf
                     smLevel = peakInBand;
 
                     Spectrum.SetInfo(
-                        $"Mode: {_demod.Mode} | BW: {_demod.BandwidthHz:0} Hz | Freq: {_demod.CenterHz:+0;-0;0} Hz\n" +
-                        $"Peak in BW: {peakInBand:F1} dB | {ConvertToSMeter(peakInBand)}");
+                        $"Mode: {_demod.Mode,-3} | BW: {_demod.BandwidthHz,5:0} Hz | Freq: {_demod.CenterHz,6:+0;-0;0} Hz\n" +
+                        $"Peak in BW: {peakInBand,6:F1} dB | {ConvertToSMeter(peakInBand).PadRight(6)}");
 
-                    SpectrumI.SetInfo($"I  Peak {iPeak:F1} dB  {iFreq:F0} Hz  SNR {iSnr:F1} dB");
-                    SpectrumQ.SetInfo($"Q  Peak {qPeak:F1} dB  {qFreq:F0} Hz  SNR {qSnr:F1} dB");
+                    SpectrumI.SetInfo($"I  Peak {iPeak,6:F1} dB  {iFreq,7:F0} Hz  SNR {iSnr,5:F1} dB");
+                    SpectrumQ.SetInfo($"Q  Peak {qPeak,6:F1} dB  {qFreq,7:F0} Hz  SNR {qSnr,5:F1} dB");
                 }
 
                 UpdateSMeter(smLevel);
                 UpdateAutoNotch(full, fs, _sdrAudioDemod);
 
-                if ((DateTime.Now - _lastWaterfall).TotalMilliseconds >= 40)
+                // На передаче водопад замирает: не подмешиваем спектр своего
+                // сигнала и не крутим историю, пока идёт TX.
+                if (!_txState && (DateTime.Now - _lastWaterfall).TotalMilliseconds >= 40)
                 {
                     _lastWaterfall = DateTime.Now;
                     Waterfall.AddSpectrum(full, _wfRef - _wfRange, _wfRef);
@@ -1404,6 +1902,18 @@ namespace SdrWpf
             BuildGraphMenus();
             ApplyBottomView();
             InitSkins();
+
+            // Подсветка дисплея и сводка параметров МК — пересобираем подписи
+            if (CmbBacklight != null)
+            {
+                _backlightInit = true;
+                int sel = CmbBacklight.SelectedIndex;
+                CmbBacklight.ItemsSource = BacklightItems();
+                CmbBacklight.SelectedIndex = sel;
+                _backlightInit = false;
+            }
+
+            UpdateSdrParamFields();
         }
 
         // Пересобрать подписи диапазонов при смене языка
@@ -1451,7 +1961,7 @@ namespace SdrWpf
 
             // PTT доступен только при связи с устройством и работающем захвате
             BtnPtt.IsEnabled = cat && running;
-            BtnPtt.Content = _txState ? "TX ●" : Loc.Instance.Text("Ptt");
+            BtnPtt.Content = _txState ? "TX" : Loc.Instance.Text("Ptt");
             BtnPtt.Tag = _txState ? "tx" : null;
         }
 
@@ -1476,6 +1986,31 @@ namespace SdrWpf
             Scope.BackgroundColor = _scopeBackColor;
             Scope.ITraceColor = _scopeIColor;
             Scope.QTraceColor = _scopeQColor;
+
+            // S-метр
+            if (SMeter != null)
+            {
+                SMeter.BackgroundColor = _smBackColor;
+                SMeter.Low5Color = _smLow5Color;
+                SMeter.LowColor = _smLowColor;
+                SMeter.High1Color = _smHigh1Color;
+                SMeter.High2Color = _smHigh2Color;
+                SMeter.High3Color = _smHigh3Color;
+                SMeter.High4Color = _smHigh4Color;
+                SMeter.DimColor = _smDimColor;
+                SMeter.NeedleColor = _smNeedleColor;
+                SMeter.PeakColor = _smPeakColor;
+                ApplySMeterLayout();
+            }
+        }
+
+        // Раскладка S-метра: дуга/полоса, цифры сверху/снизу, высота контрола
+        private void ApplySMeterLayout()
+        {
+            if (SMeter == null) return;
+            SMeter.Horizontal = _smHorizontal;
+            SMeter.LabelsAbove = _smLabelsAbove;
+            SMeter.Height = _smHorizontal ? 56 : 98;
         }
 
         private void LoadGraphColors()
@@ -1497,6 +2032,35 @@ namespace SdrWpf
             _scopeQColor = ParseSkColor(IniFile.Get("Spectrum", SkinKey("ScopeQColor"), ""), _scopeQColor);
 
             LoadGraphBackgrounds();
+            LoadSMeterColors();
+        }
+
+        private void LoadSMeterColors()
+        {
+            _smBackColor = ParseSkColor(IniFile.Get("Spectrum", SkinKey("SMeterBackColor"), ""), _smBackColor);
+            _smLow5Color = ParseSkColor(IniFile.Get("Spectrum", SkinKey("SMeterLow5Color"), ""), _smLow5Color);
+            _smLowColor = ParseSkColor(IniFile.Get("Spectrum", SkinKey("SMeterLowColor"), ""), _smLowColor);
+            _smHigh1Color = ParseSkColor(IniFile.Get("Spectrum", SkinKey("SMeterHigh1Color"), ""), _smHigh1Color);
+            _smHigh2Color = ParseSkColor(IniFile.Get("Spectrum", SkinKey("SMeterHigh2Color"), ""), _smHigh2Color);
+            _smHigh3Color = ParseSkColor(IniFile.Get("Spectrum", SkinKey("SMeterHigh3Color"), ""), _smHigh3Color);
+            _smHigh4Color = ParseSkColor(IniFile.Get("Spectrum", SkinKey("SMeterHigh4Color"), ""), _smHigh4Color);
+            _smDimColor = ParseSkColor(IniFile.Get("Spectrum", SkinKey("SMeterDimColor"), ""), _smDimColor);
+            _smNeedleColor = ParseSkColor(IniFile.Get("Spectrum", SkinKey("SMeterNeedleColor"), ""), _smNeedleColor);
+            _smPeakColor = ParseSkColor(IniFile.Get("Spectrum", SkinKey("SMeterPeakColor"), ""), _smPeakColor);
+        }
+
+        private void SaveSMeterColors()
+        {
+            IniFile.Set("Spectrum", SkinKey("SMeterBackColor"), ColorToIni(_smBackColor));
+            IniFile.Set("Spectrum", SkinKey("SMeterLow5Color"), ColorToIni(_smLow5Color));
+            IniFile.Set("Spectrum", SkinKey("SMeterLowColor"), ColorToIni(_smLowColor));
+            IniFile.Set("Spectrum", SkinKey("SMeterHigh1Color"), ColorToIni(_smHigh1Color));
+            IniFile.Set("Spectrum", SkinKey("SMeterHigh2Color"), ColorToIni(_smHigh2Color));
+            IniFile.Set("Spectrum", SkinKey("SMeterHigh3Color"), ColorToIni(_smHigh3Color));
+            IniFile.Set("Spectrum", SkinKey("SMeterHigh4Color"), ColorToIni(_smHigh4Color));
+            IniFile.Set("Spectrum", SkinKey("SMeterDimColor"), ColorToIni(_smDimColor));
+            IniFile.Set("Spectrum", SkinKey("SMeterNeedleColor"), ColorToIni(_smNeedleColor));
+            IniFile.Set("Spectrum", SkinKey("SMeterPeakColor"), ColorToIni(_smPeakColor));
         }
 
         private void SaveGraphColors()
@@ -1510,6 +2074,7 @@ namespace SdrWpf
             IniFile.Set("Spectrum", SkinKey("ScopeQColor"), ColorToIni(_scopeQColor));
 
             SaveGraphBackgrounds();
+            SaveSMeterColors();
         }
 
         private void LoadGraphBackgrounds()
@@ -1552,6 +2117,7 @@ namespace SdrWpf
         private void ChkAudioIq_Changed(object sender, RoutedEventArgs e)
         {
             if (_audioIqInit || _uiUpdating || ChkAudioIq == null) return;
+            if (_tciClientMode) return;
 
             bool iq = ChkAudioIq.IsChecked == true;
 
@@ -1714,6 +2280,147 @@ namespace SdrWpf
 
             // Осциллограф: цвета лучей I/Q, фон + «Точка курсора»
             Scope.ContextMenu = MakeScopeMenu();
+
+            // S-метр: фон, цвета зон и риска пика
+            if (SMeter != null) SMeter.ContextMenu = MakeSMeterMenu();
+        }
+
+        // Меню S-метра: фон, цвет до S9, от S9/+10/+20/+30, риска пика
+        private ContextMenu MakeSMeterMenu()
+        {
+            var menu = new ContextMenu();
+
+            var backItem = ColorMenuItem(Loc.Instance.Text("BackColor"), _smBackColor,
+                (s, e) => PickColor("Spectrum", SkinKey("SMeterBackColor"), _smBackColor, c =>
+                {
+                    _smBackColor = c;
+                    if (SMeter != null) SMeter.BackgroundColor = c;
+                }));
+
+            var low5Item = ColorMenuItem(Loc.Instance.Text("SMeterLow5"), _smLow5Color,
+                (s, e) => PickColor("Spectrum", SkinKey("SMeterLow5Color"), _smLow5Color, c =>
+                {
+                    _smLow5Color = c;
+                    if (SMeter != null) SMeter.Low5Color = c;
+                }));
+
+            var lowItem = ColorMenuItem(Loc.Instance.Text("SMeterLow"), _smLowColor,
+                (s, e) => PickColor("Spectrum", SkinKey("SMeterLowColor"), _smLowColor, c =>
+                {
+                    _smLowColor = c;
+                    if (SMeter != null) SMeter.LowColor = c;
+                }));
+
+            var hi1Item = ColorMenuItem(Loc.Instance.Text("SMeterHigh1"), _smHigh1Color,
+                (s, e) => PickColor("Spectrum", SkinKey("SMeterHigh1Color"), _smHigh1Color, c =>
+                {
+                    _smHigh1Color = c;
+                    if (SMeter != null) SMeter.High1Color = c;
+                }));
+
+            var hi2Item = ColorMenuItem(Loc.Instance.Text("SMeterHigh2"), _smHigh2Color,
+                (s, e) => PickColor("Spectrum", SkinKey("SMeterHigh2Color"), _smHigh2Color, c =>
+                {
+                    _smHigh2Color = c;
+                    if (SMeter != null) SMeter.High2Color = c;
+                }));
+
+            var hi3Item = ColorMenuItem(Loc.Instance.Text("SMeterHigh3"), _smHigh3Color,
+                (s, e) => PickColor("Spectrum", SkinKey("SMeterHigh3Color"), _smHigh3Color, c =>
+                {
+                    _smHigh3Color = c;
+                    if (SMeter != null) SMeter.High3Color = c;
+                }));
+
+            var hi4Item = ColorMenuItem(Loc.Instance.Text("SMeterHigh4"), _smHigh4Color,
+                (s, e) => PickColor("Spectrum", SkinKey("SMeterHigh4Color"), _smHigh4Color, c =>
+                {
+                    _smHigh4Color = c;
+                    if (SMeter != null) SMeter.High4Color = c;
+                }));
+
+            var dimItem = ColorMenuItem(Loc.Instance.Text("SMeterDim"), _smDimColor,
+                (s, e) => PickColor("Spectrum", SkinKey("SMeterDimColor"), _smDimColor, c =>
+                {
+                    _smDimColor = c;
+                    if (SMeter != null) SMeter.DimColor = c;
+                }));
+
+            var needleItem = ColorMenuItem(Loc.Instance.Text("SMeterNeedle"), _smNeedleColor,
+                (s, e) => PickColor("Spectrum", SkinKey("SMeterNeedleColor"), _smNeedleColor, c =>
+                {
+                    _smNeedleColor = c;
+                    if (SMeter != null) SMeter.NeedleColor = c;
+                }));
+
+            var peakItem = ColorMenuItem(Loc.Instance.Text("SMeterPeak"), _smPeakColor,
+                (s, e) => PickColor("Spectrum", SkinKey("SMeterPeakColor"), _smPeakColor, c =>
+                {
+                    _smPeakColor = c;
+                    if (SMeter != null) SMeter.PeakColor = c;
+                }));
+
+            var labelsItem = new MenuItem
+            {
+                Header = Loc.Instance.Text("SMeterLabelsAbove"),
+                IsCheckable = true,
+                IsChecked = _smLabelsAbove
+            };
+
+            labelsItem.Click += (s, e) =>
+            {
+                _smLabelsAbove = labelsItem.IsChecked;
+                IniFile.Set("UI", "SMeterLabelsAbove", _smLabelsAbove ? 1 : 0);
+                ApplySMeterLayout();
+            };
+
+            var horizItem = new MenuItem
+            {
+                Header = Loc.Instance.Text("SMeterHorizontal"),
+                IsCheckable = true,
+                IsChecked = _smHorizontal
+            };
+
+            horizItem.Click += (s, e) =>
+            {
+                _smHorizontal = horizItem.IsChecked;
+                IniFile.Set("UI", "SMeterHorizontal", _smHorizontal ? 1 : 0);
+                ApplySMeterLayout();
+            };
+
+            menu.Items.Add(backItem);
+            menu.Items.Add(new Separator());
+            menu.Items.Add(low5Item);
+            menu.Items.Add(lowItem);
+            menu.Items.Add(hi1Item);
+            menu.Items.Add(hi2Item);
+            menu.Items.Add(hi3Item);
+            menu.Items.Add(hi4Item);
+            menu.Items.Add(new Separator());
+            menu.Items.Add(dimItem);
+            menu.Items.Add(needleItem);
+            menu.Items.Add(peakItem);
+            menu.Items.Add(new Separator());
+            menu.Items.Add(labelsItem);
+            menu.Items.Add(horizItem);
+
+            menu.Opened += (s, e) =>
+            {
+                UpdateColorSwatch(backItem, _smBackColor);
+                UpdateColorSwatch(low5Item, _smLow5Color);
+                UpdateColorSwatch(lowItem, _smLowColor);
+                UpdateColorSwatch(hi1Item, _smHigh1Color);
+                UpdateColorSwatch(hi2Item, _smHigh2Color);
+                UpdateColorSwatch(hi3Item, _smHigh3Color);
+                UpdateColorSwatch(hi4Item, _smHigh4Color);
+                UpdateColorSwatch(dimItem, _smDimColor);
+                UpdateColorSwatch(needleItem, _smNeedleColor);
+                UpdateColorSwatch(peakItem, _smPeakColor);
+                labelsItem.IsChecked = _smLabelsAbove;
+                horizItem.IsChecked = _smHorizontal;
+            };
+
+            return menu;
         }
 
         // Меню осциллографа: два луча, фон, точка курсора
@@ -1742,17 +2449,21 @@ namespace SdrWpf
                     Scope.BackgroundColor = c;
                 }));
 
+            var largeItem = MakeLargeFontItem();
+
             menu.Items.Add(iItem);
             menu.Items.Add(qItem);
             menu.Items.Add(bgItem);
             menu.Items.Add(new Separator());
             menu.Items.Add(MakePointInfoItem());
+            menu.Items.Add(largeItem);
 
             menu.Opened += (s, e) =>
             {
                 UpdateColorSwatch(iItem, _scopeIColor);
                 UpdateColorSwatch(qItem, _scopeQColor);
                 UpdateColorSwatch(bgItem, _scopeBackColor);
+                largeItem.IsChecked = GraphFonts.Large;
             };
 
             return menu;
@@ -1772,17 +2483,52 @@ namespace SdrWpf
             return item;
         }
 
+        private void InvalidateGraphs()
+        {
+            Spectrum.InvalidateVisual();
+            SpectrumI.InvalidateVisual();
+            SpectrumQ.InvalidateVisual();
+            Waterfall.InvalidateVisual();
+            Scope.InvalidateVisual();
+            AudioSpectrum.InvalidateVisual();
+            AudioScope.InvalidateVisual();
+        }
+
+        // «Крупный шрифт» — метки статистики в углах и точка курсора
+        private MenuItem MakeLargeFontItem()
+        {
+            var item = new MenuItem
+            {
+                Header = Loc.Instance.Text("LargeGraphFont"),
+                IsCheckable = true,
+                IsChecked = GraphFonts.Large
+            };
+
+            item.Click += (s, e) =>
+            {
+                GraphFonts.Large = item.IsChecked;
+                IniFile.Set("UI", "GraphLargeFont", GraphFonts.Large ? 1 : 0);
+                InvalidateGraphs();
+            };
+
+            return item;
+        }
+
         private ContextMenu MakePointInfoMenu()
         {
             var menu = new ContextMenu();
+            var largeItem = MakeLargeFontItem();
+
             menu.Items.Add(MakePointInfoItem());
+            menu.Items.Add(largeItem);
+
+            menu.Opened += (s, e) => largeItem.IsChecked = GraphFonts.Large;
 
             return menu;
         }
 
         private void SetPointInfo(bool enabled)
-        {
-            _pointInfo = enabled;
+        {            _pointInfo = enabled;
             ApplyPointInfo();
             IniFile.Set("UI", "PointInfo", enabled ? 1 : 0);
             BuildGraphMenus();
@@ -1820,12 +2566,15 @@ namespace SdrWpf
 
             menu.Items.Add(new Separator());
             menu.Items.Add(MakePointInfoItem());
+            var largeItem = MakeLargeFontItem();
+            menu.Items.Add(largeItem);
 
             // При каждом открытии подставляем актуальные цвета
             menu.Opened += (s, e) =>
             {
                 UpdateColorSwatch(colorItem, current());
                 if (backItem != null && currentBack != null) UpdateColorSwatch(backItem, currentBack());
+                largeItem.IsChecked = GraphFonts.Large;
             };
 
             return menu;
@@ -1856,8 +2605,16 @@ namespace SdrWpf
         }
 
         // Колесо мыши по цифровому индикатору частоты
+        // Колесо мыши не меняет частоту во время передачи.
+        private void BlockTuningWheel(object sender, MouseWheelEventArgs e)
+        {
+            if (_txState) e.Handled = true;
+        }
+
         private void OnFrequencyWheel(ulong hz)
         {
+            if (_txState) return;
+
             _lastFreqEdit = DateTime.Now;
             _bandExpect = null;
 
@@ -1907,12 +2664,13 @@ namespace SdrWpf
                 if (list.Contains(_savedPort)) CmbPort.SelectedItem = _savedPort;
             }
 
-            if (_autoConnect)
+            if (_autoConnect && !_tciClientMode)
                 Dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(TryConnect));
         }
 
         private void TryConnect()
         {
+            if (_tciClientMode) return;
             if (_cat?.IsConnected == true) return;
 
             if (CmbPort.SelectedItem is not string port)
@@ -1946,6 +2704,8 @@ namespace SdrWpf
         // Быстрый выбор диапазона в шапке
         private void CmbBand_SelectionChanged(object sender, SelectionChangedEventArgs e)
         {
+            if (_tciClientMode) return;
+            if (_txState) return;
             if (_bandInit) return;
             if (CmbBand.SelectedItem is not BandItem band) return;
 
@@ -2043,15 +2803,25 @@ namespace SdrWpf
         {
             Dispatcher.BeginInvoke(() =>
             {
-                if (!msg.StartsWith("@STAT ", StringComparison.Ordinal))
+                // Служебные ответы не засоряют общий лог, но в открытом
+                // терминале их видно — иначе @GET TXSTAT выглядит «без ответа».
+                bool quiet = msg.StartsWith("@STAT ", StringComparison.Ordinal) ||
+                             msg.StartsWith("@UACIN ", StringComparison.Ordinal) ||
+                             msg.StartsWith("@TXSTAT ", StringComparison.Ordinal);
+                if (!quiet || _terminal != null)
                     Log("← " + msg);
+
+                if (msg.StartsWith("[CAT Error]", StringComparison.Ordinal))
+                    ShowCatError(msg);
 
                 if (msg.StartsWith("@ID SDR_DEV", StringComparison.Ordinal))
                 {
                     _deviceIdentified = true;
                     _deviceUnknown = false;
-                    if (BtnSdrParams != null) BtnSdrParams.IsEnabled = true;
+                    if (!_tciClientMode && BtnSdrParams != null) BtnSdrParams.IsEnabled = true;
+                    if (!_tciClientMode && BtnTxSetup != null) BtnTxSetup.IsEnabled = true;
                     if (CmbBand != null) CmbBand.IsEnabled = true;
+                    _txSetupWindow?.SetConnected(true);
                     UpdateDeviceInfo();
                 }
                 else if (msg.StartsWith("@VER ", StringComparison.Ordinal))
@@ -2062,18 +2832,142 @@ namespace SdrWpf
                         _deviceFw = ver;
                         _deviceIdentified = true;
                         if (BtnSdrParams != null) BtnSdrParams.IsEnabled = true;
+                        if (BtnTxSetup != null) BtnTxSetup.IsEnabled = true;
                         if (CmbBand != null) CmbBand.IsEnabled = true;
+                        _txSetupWindow?.SetConnected(true);
                     }
 
                     UpdateDeviceInfo();
                 }
+                else if (msg.StartsWith("@TXSTAT ", StringComparison.Ordinal))
+                {
+                    ParseTxStat(msg);
+                    HandleTxStatWarning(msg);
+                }
 
                 ParseServiceStatus(msg);
+                _txSetupWindow?.HandleCatMessage(msg);
             });
+        }
+
+        /// <summary>Показать окно для ошибки CAT (порт занят, не отвечает и т.п.).</summary>
+        private void ShowCatError(string msg)
+        {
+            if (msg == _lastCatError && (DateTime.Now - _lastCatErrorAt).TotalSeconds < 5)
+                return;
+
+            _lastCatError = msg;
+            _lastCatErrorAt = DateTime.Now;
+
+            string text = msg;
+            if (msg.Contains("is busy", StringComparison.OrdinalIgnoreCase))
+                text += "\n\n" + Loc.Instance.Text("CatPortBusyHint");
+
+            if (IsLoaded)
+                MessageBox.Show(this, text, "CAT", MessageBoxButton.OK, MessageBoxImage.Warning);
+            else
+                MessageBox.Show(text, "CAT", MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
+
+        /// <summary>
+        /// Предупреждение как на стенде: маршрут USB UAC1 → SSB включён
+        /// (например, его поднял WSJT-X первым TX) — звук с ПК уйдёт в эфир.
+        /// Один раз за запуск приложения.
+        /// </summary>
+        private void HandleTxStatWarning(string msg)
+        {
+            if (_uacSsbWarned) return;
+            if (!TryGetTxStatInt(msg, "UACSB", out int on) || on != 1) return;
+
+            _uacSsbWarned = true;
+            // Опрос TXSTAT не останавливаем: по нему обновляются AMP/PEAK
+            // и источник TX в блоке АУДИО.
+
+            if (!ShowUacSsbWarning())
+            {
+                // Выключить маршрут, но оставить автопуск (как uac3 на стенде).
+                Cmd("@SET UACAUTO 1");
+            }
+        }
+
+        private static bool TryGetTxStatInt(string msg, string key, out int value)
+        {
+            value = 0;
+            string needle = key + "=";
+            int i = msg.IndexOf(needle, StringComparison.Ordinal);
+            if (i < 0) return false;
+
+            i += needle.Length;
+            int j = i;
+            if (j < msg.Length && (msg[j] == '-' || msg[j] == '+')) j++;
+            while (j < msg.Length && char.IsDigit(msg[j])) j++;
+
+            return j > i &&
+                   int.TryParse(msg[i..j], NumberStyles.Integer,
+                                CultureInfo.InvariantCulture, out value);
+        }
+
+        /// <summary>true = оставить маршрут, false = выключить.</summary>
+        private bool ShowUacSsbWarning()
+        {
+            bool keep = true;
+
+            Window dlg = new Window
+            {
+                Title = "Маршрут SSB включён",
+                Owner = this,
+                WindowStartupLocation = WindowStartupLocation.CenterOwner,
+                ResizeMode = ResizeMode.NoResize,
+                SizeToContent = SizeToContent.WidthAndHeight,
+                ShowInTaskbar = false,
+            };
+
+            StackPanel root = new StackPanel { Margin = new Thickness(18) };
+            root.Children.Add(new TextBlock
+            {
+                Text = "Маршрут USB UAC1 → SSB включён.\n" +
+                       "Звук с ПК будет передан в эфир при нажатии PTT.\n\n" +
+                       "«Да» — оставить включённым.\n" +
+                       "«Нет» — выключить маршрут (автопуск сохранится).",
+                TextWrapping = TextWrapping.Wrap,
+                MaxWidth = 460,
+            });
+
+            StackPanel buttons = new StackPanel
+            {
+                Orientation = Orientation.Horizontal,
+                HorizontalAlignment = HorizontalAlignment.Right,
+                Margin = new Thickness(0, 16, 0, 0),
+            };
+
+            Button MakeButton(string text, bool value, bool isDefault, bool isCancel)
+            {
+                Button b = new Button
+                {
+                    Content = text,
+                    MinWidth = 96,
+                    Margin = new Thickness(8, 0, 0, 0),
+                    Padding = new Thickness(10, 4, 10, 4),
+                    IsDefault = isDefault,
+                    IsCancel = isCancel,
+                };
+                b.Click += (s, e) => { keep = value; dlg.Close(); };
+                return b;
+            }
+
+            buttons.Children.Add(MakeButton("Да", true, true, false));
+            buttons.Children.Add(MakeButton("Нет", false, false, true));
+            root.Children.Add(buttons);
+
+            dlg.Content = root;
+            dlg.ShowDialog();
+            return keep;
         }
 
         private void OnCatState(bool connected)
         {
+            if (_tciClientMode) connected = false;
+
             Dispatcher.BeginInvoke(() =>
             {
                 // «Не наше устройство» — только при неудачной идентификации
@@ -2082,6 +2976,8 @@ namespace SdrWpf
                 _deviceFw = "";
                 _bandExpect = null;
                 if (BtnSdrParams != null) BtnSdrParams.IsEnabled = connected && _deviceIdentified;
+                if (BtnTxSetup != null) BtnTxSetup.IsEnabled = connected && _deviceIdentified;
+                _txSetupWindow?.SetConnected(connected && _deviceIdentified);
                 UpdateDeviceInfo();
                 // Без CAT частота затенена и недоступна для колеса
                 FreqDisplay.IsEnabled = connected;
@@ -2117,6 +3013,26 @@ namespace SdrWpf
 
                 UpdateButtons();
             });
+        }
+
+        private void ParseTxStat(string msg)
+        {
+            foreach (var token in msg[8..].TrimEnd(';').Split(' ', StringSplitOptions.RemoveEmptyEntries))
+            {
+                int eq = token.IndexOf('=');
+                if (eq <= 0) continue;
+                if (!int.TryParse(token[(eq + 1)..], out int v)) continue;
+
+                switch (token[..eq])
+                {
+                    case "BWH":   _txBwHigh = Math.Clamp(v, 200, 20000); break;
+                    case "AMP":   _txAmp = v; break;
+                    case "PEAK":  _txPeak = v; break;
+                    case "TICK":  _txTick = v; break;
+                    case "TON":   _txTone = v != 0; break;
+                    case "UACSB": _txUac = v != 0; break;
+                }
+            }
         }
 
         private void ParseServiceStatus(string msg)
@@ -2209,6 +3125,11 @@ namespace SdrWpf
                         bool wasTx = _txState;
                         _txState = value == "1";
 
+                        // Поток RX после передачи возобновляется не мгновенно:
+                        // сбрасываем метку, чтобы watchdog не сработал по старой.
+                        if (wasTx && !_txState)
+                            Interlocked.Exchange(ref _lastSamplesTicks, DateTime.UtcNow.Ticks);
+
                         // После передачи — чистый старт приема (без хвостов фильтров)
                         if (wasTx && !_txState) _demod.Reset();
 
@@ -2217,7 +3138,8 @@ namespace SdrWpf
                     }
 
                     case "AMP":
-                        if (!TxtAmp.IsKeyboardFocusWithin &&
+                        if (DateTime.Now >= _ampHoldUntil && DateTime.Now >= _ampEditUntil &&
+                            !TxtAmp.IsKeyboardFocusWithin &&
                             double.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out double amp))
                             TxtAmp.Text = amp.ToString("F3", CultureInfo.CurrentCulture);
                         break;
@@ -2227,7 +3149,8 @@ namespace SdrWpf
                         break;
 
                     case "PH":
-                        if (!TxtPh.IsKeyboardFocusWithin &&
+                        if (DateTime.Now >= _phHoldUntil && DateTime.Now >= _phEditUntil &&
+                            !TxtPh.IsKeyboardFocusWithin &&
                             double.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out double ph))
                             TxtPh.Text = ph.ToString("F4", CultureInfo.CurrentCulture);
                         break;
@@ -2254,10 +3177,12 @@ namespace SdrWpf
 
                     case "AGC":
                         SetCheckState(ChkAgc, value);
+                        SetCheckState(ChkAgcParams, value);
                         break;
 
                     case "XTAL":
-                        if (!TxtXtall.IsKeyboardFocusWithin && ulong.TryParse(value, out ulong xt))
+                        if (DateTime.Now >= _xtalHoldUntil && DateTime.Now >= _xtalEditUntil &&
+                            !TxtXtall.IsKeyboardFocusWithin && ulong.TryParse(value, out ulong xt))
                             TxtXtall.Text = xt.ToString(CultureInfo.InvariantCulture);
                         break;
 
@@ -2268,6 +3193,34 @@ namespace SdrWpf
                             CmbDrv.SelectedIndex = drv - 0x4C;
                             _uiUpdating = false;
                         }
+                        break;
+
+                    case "SMETR":
+                        if (DateTime.Now >= _smetrHoldUntil && DateTime.Now >= _smetrEditUntil &&
+                            int.TryParse(value, out int smetrVal))
+                            _sdrSMetr = smetrVal;
+                        break;
+
+                    case "PLOTTOP":
+                        if (DateTime.Now >= _plotTopHoldUntil && DateTime.Now >= _plotTopEditUntil &&
+                            int.TryParse(value, out int plotTopVal))
+                            _sdrPlotTop = plotTopVal;
+                        break;
+
+                    case "PLOTRANGE":
+                        if (DateTime.Now >= _plotRangeHoldUntil && DateTime.Now >= _plotRangeEditUntil &&
+                            int.TryParse(value, out int plotRangeVal))
+                            _sdrPlotRange = plotRangeVal;
+                        break;
+
+                    case "BKL":
+                        if (int.TryParse(value, out int bklVal))
+                            _sdrBacklight = bklVal != 0 ? 1 : 0;
+                        break;
+
+                    case "SETUPMODE":
+                        if (DateTime.Now >= _setupModeHoldUntil)
+                            SetCheckState(ChkSetupMode, value);
                         break;
 
                     case "TIM8":
@@ -2283,6 +3236,9 @@ namespace SdrWpf
                         break;
                 }
             }
+
+            // Сводка параметров МК — раз в принятый @STAT
+            UpdateSdrParamFields();
         }
 
         private void Mode_Click(object sender, RoutedEventArgs e)
@@ -2477,8 +3433,11 @@ namespace SdrWpf
         {
             if (!TryParseDouble(TxtAmp.Text, out double v)) return;
 
-            v = Math.Clamp(v, 0.5, 1.5);
+            v = Math.Round(Math.Clamp(v, 0.5, 1.5), 3);
             TxtAmp.Text = v.ToString("F3", CultureInfo.CurrentCulture);
+            _ampEditUntil = DateTime.MinValue;
+            _corrLiveAmpPending = false;
+            _ampHoldUntil = DateTime.Now.AddSeconds(1.5);
             Cmd($"@SET AMP {v.ToString("F3", CultureInfo.InvariantCulture)}");
         }
 
@@ -2492,8 +3451,11 @@ namespace SdrWpf
         {
             if (!TryParseDouble(TxtPh.Text, out double v)) return;
 
-            v = Math.Clamp(v, -10.0, 10.0);
+            v = Math.Round(Math.Clamp(v, -10.0, 10.0), 4);
             TxtPh.Text = v.ToString("F4", CultureInfo.CurrentCulture);
+            _phEditUntil = DateTime.MinValue;
+            _corrLivePhPending = false;
+            _phHoldUntil = DateTime.Now.AddSeconds(1.5);
             Cmd($"@SET PH {v.ToString("F4", CultureInfo.InvariantCulture)}");
         }
 
@@ -2515,9 +3477,367 @@ namespace SdrWpf
             Cmd($"@SET SWAPENC {(ChkSwapEnc.IsChecked == true ? 1 : 0)}");
         }
 
+        private void ChkSetupMode_Changed(object sender, RoutedEventArgs e)
+        {
+            if (_uiUpdating) return;
+
+            bool on = ChkSetupMode.IsChecked == true;
+
+            if (on)
+            {
+                // Для настройки по водопаду на дисплее SDR захват в приложении
+                // не нужен: останавливаем его, чтобы не занимать USB-поток.
+                _setupModeWasCapturing = _source != null && _source.IsRunning;
+                if (_setupModeWasCapturing)
+                {
+                    StopSource();
+                    Log(Loc.Instance.Text("SetupModeCaptureStopped"));
+                }
+            }
+
+            _setupModeHoldUntil = DateTime.Now.AddSeconds(1.5);
+            Cmd($"@SET SETUPMODE {(on ? 1 : 0)}");
+
+            if (!on)
+            {
+                bool restart = _setupModeWasCapturing;
+                _setupModeWasCapturing = false;
+
+                if (restart && _source?.IsRunning != true)
+                    StartCapture();
+            }
+        }
+
+        // ---- Подсветка дисплея и сводка параметров со страниц настроек МК ----
+
+        private string[] BacklightItems() => new[]
+        {
+            Loc.Instance.Text("BacklightOn"),
+            Loc.Instance.Text("BacklightAuto")
+        };
+
+        private void CmbBacklight_SelectionChanged(object sender, SelectionChangedEventArgs e)
+        {
+            if (_backlightInit || CmbBacklight.SelectedIndex < 0) return;
+
+            _sdrBacklight = CmbBacklight.SelectedIndex == 1 ? 1 : 0;
+            Cmd($"@SET BKL {_sdrBacklight}");
+        }
+
+        // Заполнение полей параметров значениями, прочитанными из МК (@STAT).
+        // Поля, в которых сейчас курсор, не трогаем, чтобы не мешать вводу.
+        private void UpdateSdrParamFields()
+        {
+            if (TxtSMetr == null) return;
+
+            if (!TxtSMetr.IsKeyboardFocusWithin)
+                TxtSMetr.Text = _sdrSMetr.ToString(CultureInfo.InvariantCulture);
+
+            if (TxtPlotTop != null && !TxtPlotTop.IsKeyboardFocusWithin)
+                TxtPlotTop.Text = _sdrPlotTop.ToString(CultureInfo.InvariantCulture);
+
+            if (TxtPlotRange != null && !TxtPlotRange.IsKeyboardFocusWithin)
+                TxtPlotRange.Text = _sdrPlotRange.ToString(CultureInfo.InvariantCulture);
+
+            if (CmbBacklight != null && !CmbBacklight.IsKeyboardFocusWithin)
+            {
+                _backlightInit = true;
+                CmbBacklight.SelectedIndex = _sdrBacklight != 0 ? 1 : 0;
+                _backlightInit = false;
+            }
+        }
+
+        private void ChkAgcParams_Changed(object sender, RoutedEventArgs e)
+        {
+            bool on = ChkAgcParams?.IsChecked == true;
+
+            _demod.AgcEnabled = on;
+            if (SldAgcAttack != null) SldAgcAttack.IsEnabled = on;
+            if (SldAgcDecay != null) SldAgcDecay.IsEnabled = on;
+
+            if (_uiUpdating) return;
+
+            // Синхронизируем одноимённый чекбокс в основном окне
+            if (ChkAgc != null && ChkAgc.IsChecked != on)
+            {
+                _uiUpdating = true;
+                ChkAgc.IsChecked = on;
+                _uiUpdating = false;
+            }
+
+            Cmd($"@SET AGC {(on ? 1 : 0)}");
+        }
+
+        private void BtnSMetrSet_Click(object sender, RoutedEventArgs e)
+        {
+            if (!int.TryParse((TxtSMetr?.Text ?? "").Trim(), out int v)) return;
+            v = Math.Clamp(v, 10, 90);          // SMETR_CORR_MIN..MAX
+            _sdrSMetr = v;
+            _smetrEditUntil = DateTime.MinValue;
+            _smetrHoldUntil = DateTime.Now.AddSeconds(1.5);
+            TxtSMetr!.Text = v.ToString(CultureInfo.InvariantCulture);
+            Cmd($"@SET SMETR {v}");
+        }
+
+        private void BtnPlotTopSet_Click(object sender, RoutedEventArgs e)
+        {
+            if (!int.TryParse((TxtPlotTop?.Text ?? "").Trim(), out int v)) return;
+            v = Math.Clamp(v, 0, 40);           // PLOT_TOP_MIN..MAX
+            _sdrPlotTop = v;
+            _plotTopEditUntil = DateTime.MinValue;
+            _plotTopHoldUntil = DateTime.Now.AddSeconds(1.5);
+            TxtPlotTop!.Text = v.ToString(CultureInfo.InvariantCulture);
+            Cmd($"@SET PLOTTOP {v}");
+        }
+
+        private void BtnPlotRangeSet_Click(object sender, RoutedEventArgs e)
+        {
+            if (!int.TryParse((TxtPlotRange?.Text ?? "").Trim(), out int v)) return;
+            v = Math.Clamp(v, 50, 90);          // PLOT_RANGE_MIN..MAX
+            _sdrPlotRange = v;
+            _plotRangeEditUntil = DateTime.MinValue;
+            _plotRangeHoldUntil = DateTime.Now.AddSeconds(1.5);
+            TxtPlotRange!.Text = v.ToString(CultureInfo.InvariantCulture);
+            Cmd($"@SET PLOTRANGE {v}");
+        }
+
+        // Сброс амплитудной и фазовой коррекции на всех диапазонах
+        private void BtnResetCorr_Click(object sender, RoutedEventArgs e)
+        {
+            MessageBoxResult res = MessageBox.Show(this,
+                Loc.Instance.Text("ResetCorrAsk"),
+                Loc.Instance.Text("ResetCorr"),
+                MessageBoxButton.OKCancel, MessageBoxImage.Question, MessageBoxResult.Cancel);
+
+            if (res != MessageBoxResult.OK) return;
+
+            Cmd("@SET CORRDEF 1");
+
+            TxtAmp.Text = 1.0.ToString("F3", CultureInfo.CurrentCulture);
+            TxtPh.Text = 0.0.ToString("F4", CultureInfo.CurrentCulture);
+
+            DateTime until = DateTime.Now.AddSeconds(1.5);
+            _ampHoldUntil = until;
+            _phHoldUntil = until;
+            _ampEditUntil = DateTime.MinValue;
+            _phEditUntil = DateTime.MinValue;
+            _corrLiveAmpPending = false;
+            _corrLivePhPending = false;
+        }
+
+        // ---- Колесо мыши над числовыми полями коррекций ----
+
+        private void CorrectionBox_TextChanged(object sender, TextChangedEventArgs e)
+        {
+            if (sender is not TextBox box || !box.IsKeyboardFocusWithin) return;
+
+            DateTime until = DateTime.Now.AddSeconds(10);
+
+            if (ReferenceEquals(box, TxtAmp))
+            {
+                _ampEditUntil = until;
+                _corrLiveAmpPending = true;
+                ScheduleCorrLive();
+            }
+            else if (ReferenceEquals(box, TxtPh))
+            {
+                _phEditUntil = until;
+                _corrLivePhPending = true;
+                ScheduleCorrLive();
+            }
+            else if (ReferenceEquals(box, TxtSMetr)) _smetrEditUntil = until;
+            else if (ReferenceEquals(box, TxtPlotTop)) _plotTopEditUntil = until;
+            else if (ReferenceEquals(box, TxtPlotRange)) _plotRangeEditUntil = until;
+            else if (ReferenceEquals(box, TxtXtall)) _xtalEditUntil = until;
+        }
+
+        // Отложенное живое применение I/Q при вводе с клавиатуры
+        private void ScheduleCorrLive()
+        {
+            if (_corrLiveTimer == null)
+            {
+                _corrLiveTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(300) };
+                _corrLiveTimer.Tick += (_, _) =>
+                {
+                    _corrLiveTimer!.Stop();
+                    ApplyCorrLive();
+                };
+            }
+
+            _corrLiveTimer.Stop();
+            _corrLiveTimer.Start();
+        }
+
+        private void ApplyCorrLive()
+        {
+            if (_corrLiveAmpPending)
+            {
+                _corrLiveAmpPending = false;
+
+                if (TryParseDouble(TxtAmp.Text, out double a) && a >= 0.5 && a <= 1.5)
+                {
+                    a = Math.Round(a, 3);
+                    _ampHoldUntil = DateTime.Now.AddSeconds(1.5);
+                    Cmd($"@SET AMPL {a.ToString("F3", CultureInfo.InvariantCulture)}");
+                }
+            }
+
+            if (_corrLivePhPending)
+            {
+                _corrLivePhPending = false;
+
+                if (TryParseDouble(TxtPh.Text, out double p) && p >= -10.0 && p <= 10.0)
+                {
+                    p = Math.Round(p, 4);
+                    _phHoldUntil = DateTime.Now.AddSeconds(1.5);
+                    Cmd($"@SET PHL {p.ToString("F4", CultureInfo.InvariantCulture)}");
+                }
+            }
+        }
+
+        private void CorrectionBox_PreviewMouseWheel(object sender, MouseWheelEventArgs e)
+        {
+            if (sender is not TextBox box) return;
+
+            double dir = e.Delta > 0 ? 1.0 : -1.0;
+            bool ctrl = (Keyboard.Modifiers & ModifierKeys.Control) != 0;
+            DateTime now = DateTime.Now;
+
+            if (ReferenceEquals(box, TxtAmp))
+            {
+                if (!TryParseDouble(box.Text, out double v)) v = 1.0;
+                v = Math.Round(Math.Clamp(v + dir * (ctrl ? 0.1 : 0.001), 0.5, 1.5), 3);
+                box.Text = v.ToString("F3", CultureInfo.CurrentCulture);
+                _corrLiveAmpPending = false;
+                _ampHoldUntil = now.AddSeconds(1.5);
+                Cmd($"@SET AMPL {v.ToString("F3", CultureInfo.InvariantCulture)}");
+            }
+            else if (ReferenceEquals(box, TxtPh))
+            {
+                if (!TryParseDouble(box.Text, out double v)) v = 0.0;
+                v = Math.Round(Math.Clamp(v + dir * (ctrl ? 0.01 : 0.0001), -10.0, 10.0), 4);
+                box.Text = v.ToString("F4", CultureInfo.CurrentCulture);
+                _corrLivePhPending = false;
+                _phHoldUntil = now.AddSeconds(1.5);
+                Cmd($"@SET PHL {v.ToString("F4", CultureInfo.InvariantCulture)}");
+            }
+            else if (ReferenceEquals(box, TxtSMetr))
+            {
+                if (!int.TryParse(box.Text, out int v)) v = 55;     // SMETR_CORR_DEF
+                v = Math.Clamp(v + (dir > 0 ? 1 : -1), 10, 90);
+                box.Text = v.ToString(CultureInfo.InvariantCulture);
+                _sdrSMetr = v;
+                _smetrHoldUntil = now.AddSeconds(1.5);
+                Cmd($"@SET SMETR {v}");
+            }
+            else if (ReferenceEquals(box, TxtPlotTop))
+            {
+                if (!int.TryParse(box.Text, out int v)) v = 5;      // PLOT_TOP_DEF
+                v = Math.Clamp(v + (dir > 0 ? 1 : -1), 0, 40);
+                box.Text = v.ToString(CultureInfo.InvariantCulture);
+                _sdrPlotTop = v;
+                _plotTopHoldUntil = now.AddSeconds(1.5);
+                Cmd($"@SET PLOTTOP {v}");
+            }
+            else if (ReferenceEquals(box, TxtPlotRange))
+            {
+                if (!int.TryParse(box.Text, out int v)) v = 70;     // PLOT_RANGE_DEF
+                v = Math.Clamp(v + (dir > 0 ? 1 : -1), 50, 90);
+                box.Text = v.ToString(CultureInfo.InvariantCulture);
+                _sdrPlotRange = v;
+                _plotRangeHoldUntil = now.AddSeconds(1.5);
+                Cmd($"@SET PLOTRANGE {v}");
+            }
+            else if (ReferenceEquals(box, TxtXtall))
+            {
+                // Опорник: без Ctrl ±1 Гц, Ctrl ±100 Гц, Ctrl+Shift ±1000 Гц.
+                // Пишем во флеш не на каждый щелчок, а после паузы 400 мс.
+                if (!ulong.TryParse(box.Text, out ulong v)) v = 25_001_000UL;   // типичное значение
+
+                bool shift = (Keyboard.Modifiers & ModifierKeys.Shift) != 0;
+                long step = ctrl ? (shift ? 1000L : 100L) : 1L;
+                long nv = (long)v + (dir > 0 ? step : -step);
+                nv = Math.Clamp(nv, 1_000_000L, 29_999_999L);
+
+                box.Text = nv.ToString(CultureInfo.InvariantCulture);
+                _xtalEditUntil = DateTime.MinValue;
+                _xtalHoldUntil = now.AddSeconds(2);
+
+                ScheduleXtallApply((ulong)nv);
+            }
+
+            try { box.CaretIndex = box.Text.Length; } catch { }
+            e.Handled = true;
+        }
+
+        // ---- Проверка валидности ввода в числовые поля коррекций ----
+
+        private void NumericBox_PreviewTextInput(object sender, TextCompositionEventArgs e)
+        {
+            if (sender is not TextBox box) return;
+            e.Handled = !IsNumericInputValid(box, e.Text);
+        }
+
+        private void NumericBox_Pasting(object sender, DataObjectPastingEventArgs e)
+        {
+            if (sender is not TextBox box) { e.CancelCommand(); return; }
+            if (!e.DataObject.GetDataPresent(typeof(string))) { e.CancelCommand(); return; }
+
+            string text = (string?)e.DataObject.GetData(typeof(string)) ?? "";
+            if (!IsNumericInputValid(box, text)) e.CancelCommand();
+        }
+
+        private bool IsNumericInputValid(TextBox box, string input)
+        {
+            if (input.Length == 0) return true;
+
+            string result;
+            try
+            {
+                result = box.Text.Remove(box.SelectionStart, box.SelectionLength)
+                                  .Insert(box.SelectionStart, input);
+            }
+            catch
+            {
+                return false;
+            }
+
+            // Целые поля: только цифры
+            if (ReferenceEquals(box, TxtSMetr) || ReferenceEquals(box, TxtPlotTop) ||
+                ReferenceEquals(box, TxtPlotRange) || ReferenceEquals(box, TxtXtall))
+                return result.All(char.IsDigit);
+
+            // Дробные поля: знак минус (только для фазы), цифры и один разделитель
+            bool signed = ReferenceEquals(box, TxtPh);
+            string norm = result.Replace(',', '.');
+            if (signed && norm.StartsWith('-')) norm = norm[1..];
+
+            if (norm.Length == 0) return true;
+
+            int dots = 0;
+            foreach (char ch in norm)
+            {
+                if (ch == '.')
+                {
+                    if (++dots > 1) return false;
+                }
+                else if (!char.IsDigit(ch))
+                {
+                    return false;
+                }
+            }
+
+            int maxDec = ReferenceEquals(box, TxtAmp) ? 3 : ReferenceEquals(box, TxtPh) ? 4 : int.MaxValue;
+            int dot = norm.IndexOf('.');
+            if (dot >= 0 && norm.Length - dot - 1 > maxDec) return false;
+
+            return true;
+        }
+
         // Параметры SDR в отдельном окне (блоки «ПАРАМЕТРЫ» и «КОРРЕКЦИИ»)
         private void BtnSdrParams_Click(object sender, RoutedEventArgs e)
         {
+            if (_tciClientMode) return;
             if (_paramsWindow != null)
             {
                 if (_paramsWindow.WindowState == WindowState.Minimized)
@@ -2548,10 +3868,55 @@ namespace SdrWpf
             win.Show();
         }
 
+        // Настройка передатчика Travel-SDR — отдельное окно
+        private void BtnTxSetup_Click(object sender, RoutedEventArgs e)
+        {
+            if (_tciClientMode) return;
+            if (_txSetupWindow != null)
+            {
+                if (_txSetupWindow.WindowState == WindowState.Minimized)
+                    _txSetupWindow.WindowState = WindowState.Normal;
+
+                _txSetupWindow.Activate();
+                return;
+            }
+
+            var win = new TxSetupWindow(cmd => Cmd(cmd), () => _uacSsbWarned = true,
+                                        GetMicBridgeState, SetMicBridge) { Owner = this };
+
+            win.Closed += (_, _) =>
+            {
+                _txSetupWindow = null;
+            };
+
+            _txSetupWindow = win;
+            win.SetConnected(_cat?.IsConnected == true && _deviceIdentified);
+            win.Show();
+        }
+
         private void ChkNotch_Changed(object sender, RoutedEventArgs e)
         {
             if (_uiUpdating) return;
             Cmd($"@SET NOTCH {(ChkNotch.IsChecked == true ? 1 : 0)}");
+        }
+
+        // Отложенная запись опорника после прокрутки колесом
+        private void ScheduleXtallApply(ulong hz)
+        {
+            _xtalWheelPending = hz;
+
+            if (_xtalWheelTimer == null)
+            {
+                _xtalWheelTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(400) };
+                _xtalWheelTimer.Tick += (_, _) =>
+                {
+                    _xtalWheelTimer!.Stop();
+                    ApplyXtall(_xtalWheelPending);
+                };
+            }
+
+            _xtalWheelTimer.Stop();
+            _xtalWheelTimer.Start();
         }
 
         private void BtnXtallSet_Click(object sender, RoutedEventArgs e)
@@ -2559,8 +3924,18 @@ namespace SdrWpf
             string text = (TxtXtall.Text ?? "").Trim();
             if (!ulong.TryParse(text, NumberStyles.Integer, CultureInfo.InvariantCulture, out ulong hz)) return;
 
+            ApplyXtall(hz);
+        }
+
+        // Запись опорной частоты: диапазон, отправка в МК и возврат на прежнюю частоту
+        private void ApplyXtall(ulong hz)
+        {
+            _xtalWheelTimer?.Stop();
+
             hz = Math.Clamp(hz, 1_000_000UL, 29_999_999UL);
             TxtXtall.Text = hz.ToString(CultureInfo.InvariantCulture);
+            _xtalEditUntil = DateTime.MinValue;
+            _xtalHoldUntil = DateTime.Now.AddSeconds(1.5);
 
             // Прошивка после @SET XTAL всегда уходит на 9995 кГц (режим калибровки).
             // Если галка не стоит — возвращаемся на прежнюю частоту приема.
@@ -3130,6 +4505,786 @@ namespace SdrWpf
             return (ulong)Math.Clamp(hz, 1_000_000L, 29_999_999L);
         }
 
+        // ==================================================================
+        // TCI-сервер (частота и мода) + настройки во вкладке TCI
+        // ==================================================================
+        private sealed class TciBindItem
+        {
+            public TciBindItem(string address, string text)
+            {
+                Address = address;
+                Text = text;
+            }
+
+            public string Address { get; }
+            public string Text { get; }
+            public override string ToString() => Text;
+        }
+
+        private void InitTciSettings()
+        {
+            _tciPort = Math.Clamp(IniFile.GetInt("TCI", "Port", 50001), 1, 65535);
+            _tciTrx = Math.Clamp(IniFile.GetInt("TCI", "TrxCount", 2), 1, 8);
+            _tciBind = IniFile.Get("TCI", "Bind", "");
+
+            DataObject.AddPastingHandler(TxtTciPort, TxtTciPort_Pasting);
+            DataObject.AddPastingHandler(TxtTciTrx, TxtTciTrx_Pasting);
+
+            BuildTciBindList();
+
+            _tciUiUpdating = true;
+            TxtTciPort.Text = _tciPort.ToString();
+            TxtTciTrx.Text = _tciTrx.ToString();
+            // Сервер при запуске приложения всегда выключен.
+            ChkTciEnable.IsChecked = false;
+            _tciUiUpdating = false;
+
+            IniFile.Set("TCI", "Enabled", 0);
+
+            // Настройки клиента
+            _tciClientHost = IniFile.Get("TCI", "ClientHost", "127.0.0.1");
+            if (string.IsNullOrWhiteSpace(_tciClientHost)) _tciClientHost = "127.0.0.1";
+            _tciClientPort = Math.Clamp(IniFile.GetInt("TCI", "ClientPort", 50001), 1, 65535);
+
+            _tciModeUiUpdating = true;
+            TxtTciClientHost.Text = _tciClientHost;
+            TxtTciClientPort.Text = _tciClientPort.ToString();
+            CmbTciMode.SelectedIndex = _tciClientMode ? 1 : 0;
+            _tciModeUiUpdating = false;
+
+            ValidateTciPort();
+            ValidateTciTrx();
+            ValidateTciClientHost();
+            ValidateTciClientPort();
+            ApplyTciMode(_tciClientMode, initial: true);
+        }
+
+        private void CmbTciMode_SelectionChanged(object sender, SelectionChangedEventArgs e)
+        {
+            if (_tciModeUiUpdating) return;
+            ApplyTciMode(CmbTciMode.SelectedIndex == 1);
+        }
+
+        private void ApplyTciMode(bool client, bool initial = false)
+        {
+            _tciClientMode = client;
+
+            if (PnlTciServer != null)
+                PnlTciServer.Visibility = client ? Visibility.Collapsed : Visibility.Visible;
+            if (PnlTciClient != null)
+                PnlTciClient.Visibility = client ? Visibility.Visible : Visibility.Collapsed;
+
+            if (client)
+            {
+                // Всё, что относится к нашему SDR, выключаем и блокируем.
+                StopTciServer(save: false);
+                StopMicBridge();
+                StopSource();
+                try { _cat?.Disconnect(); } catch { }
+
+                if (_txSetupWindow != null) { try { _txSetupWindow.Close(); } catch { } }
+                if (_paramsWindow != null) { try { _paramsWindow.Close(); } catch { } }
+
+                SetSdrAudioMode(false);
+                _demod.Reset();
+                Volatile.Write(ref _tciIqRate, 0);
+                _tciClientError = "";
+                _tciClientConnecting = false;
+
+                SetSdrControlsEnabled(false);
+                UpdateTciClientStatus();
+            }
+            else
+            {
+                DisconnectTciClient();
+                SetSdrControlsEnabled(true);
+                UpdateTciStatus();
+            }
+
+            IniFile.Set("TCI", "Mode", client ? "Client" : "Server");
+            UpdateTciIcon();
+        }
+
+        /// <summary>
+        /// Блокировка элементов нашего SDR в клиентском режиме TCI.
+        /// </summary>
+        private void SetSdrControlsEnabled(bool enabled)
+        {
+            if (CmbDevice != null) CmbDevice.IsEnabled = enabled;
+            if (BtnStartStop != null) BtnStartStop.IsEnabled = enabled;
+            if (CmbPort != null) CmbPort.IsEnabled = enabled;
+            if (CmbBaud != null) CmbBaud.IsEnabled = enabled;
+            if (BtnConnect != null) BtnConnect.IsEnabled = enabled;
+            if (ChkAutoConnect != null) ChkAutoConnect.IsEnabled = enabled;
+            if (BtnMicBridge != null) BtnMicBridge.IsEnabled = enabled;
+            if (ChkAudioIq != null) ChkAudioIq.IsEnabled = enabled;
+
+            bool cat = enabled && _cat?.IsConnected == true && _deviceIdentified;
+            if (BtnSdrParams != null) BtnSdrParams.IsEnabled = cat;
+            if (BtnTxSetup != null) BtnTxSetup.IsEnabled = cat;
+            if (CmbBand != null) CmbBand.IsEnabled = cat;
+            if (BtnPtt != null) BtnPtt.IsEnabled = enabled && _cat?.IsConnected == true;
+
+            if (FreqDisplay != null)
+            {
+                FreqDisplay.IsEnabled = enabled && _cat?.IsConnected == true;
+                FreqDisplay.Opacity = FreqDisplay.IsEnabled ? 1.0 : 0.35;
+            }
+        }
+
+        private void UpdateTciIcon()
+        {
+            if (IcoTci == null) return;
+
+            bool on = _tciClientMode
+                ? (_tciClient?.IsConnected == true)
+                : (_tci?.IsRunning == true);
+            bool connecting = _tciClientMode && _tciClientConnecting;
+
+            IcoTci.SetResourceReference(System.Windows.Shapes.Shape.FillProperty,
+                                        on || connecting ? "AccentBrush" : "MutedBrush");
+
+            if (connecting) StartTciIconPulse();
+            else StopTciIconPulse();
+        }
+
+        // Пульсация иконки TCI, пока идёт подключение к серверу.
+        private void StartTciIconPulse()
+        {
+            if (IcoTci == null || _tciIconPulsing) return;
+            _tciIconPulsing = true;
+
+            var anim = new DoubleAnimation
+            {
+                From = 1.0,
+                To = 0.25,
+                Duration = TimeSpan.FromMilliseconds(500),
+                AutoReverse = true,
+                RepeatBehavior = RepeatBehavior.Forever
+            };
+
+            IcoTci.BeginAnimation(UIElement.OpacityProperty, anim);
+        }
+
+        private void StopTciIconPulse()
+        {
+            if (IcoTci == null) return;
+
+            if (_tciIconPulsing)
+            {
+                _tciIconPulsing = false;
+                IcoTci.BeginAnimation(UIElement.OpacityProperty, null);
+            }
+
+            IcoTci.Opacity = 1.0;
+        }
+
+        private void BuildTciBindList()
+        {
+            var items = new List<TciBindItem>
+            {
+                new("127.0.0.1", "127.0.0.1 — " + Loc.Instance.Text("TciBindLocal")),
+                new("0.0.0.0", "0.0.0.0 — " + Loc.Instance.Text("TciBindAll"))
+            };
+
+            try
+            {
+                foreach (var ni in System.Net.NetworkInformation.NetworkInterface.GetAllNetworkInterfaces())
+                {
+                    if (ni.OperationalStatus != System.Net.NetworkInformation.OperationalStatus.Up)
+                        continue;
+                    if (ni.NetworkInterfaceType == System.Net.NetworkInformation.NetworkInterfaceType.Loopback)
+                        continue;
+
+                    foreach (var ua in ni.GetIPProperties().UnicastAddresses)
+                    {
+                        if (ua.Address.AddressFamily != System.Net.Sockets.AddressFamily.InterNetwork)
+                            continue;
+
+                        string ip = ua.Address.ToString();
+                        if (ip.StartsWith("169.254.", StringComparison.Ordinal)) continue; // APIPA
+                        items.Add(new TciBindItem(ip, $"{ip} — {ni.Name}"));
+                    }
+                }
+            }
+            catch { }
+
+            CmbTciBind.ItemsSource = items;
+
+            int sel = items.FindIndex(i => string.Equals(i.Address, _tciBind, StringComparison.OrdinalIgnoreCase));
+            if (sel < 0)
+            {
+                // По умолчанию — текущее сетевое подключение (первый LAN-адрес).
+                sel = items.FindIndex(i => i.Address != "127.0.0.1" && i.Address != "0.0.0.0");
+                if (sel < 0) sel = 0;
+            }
+
+            _tciUiUpdating = true;
+            CmbTciBind.SelectedIndex = sel;
+            _tciUiUpdating = false;
+
+            _tciBind = items[sel].Address;
+        }
+
+        private string SelectedTciBind()
+            => (CmbTciBind.SelectedItem as TciBindItem)?.Address ?? "127.0.0.1";
+
+        private bool TryGetTciPort(out int port)
+        {
+            port = 0;
+            string? text = TxtTciPort?.Text?.Trim();
+            return int.TryParse(text, out port) && port >= 1 && port <= 65535;
+        }
+
+        private void ValidateTciPort()
+        {
+            if (TxtTciPort == null) return;
+
+            if (TryGetTciPort(out _))
+                TxtTciPort.ClearValue(Control.BorderBrushProperty);
+            else
+                TxtTciPort.BorderBrush = Brushes.Red;
+        }
+
+        private bool StartTciServerFromUi()
+        {
+            if (!TryGetTciPort(out int port))
+            {
+                ValidateTciPort();
+                return false;
+            }
+
+            if (!TryGetTciTrx(out int trx))
+            {
+                ValidateTciTrx();
+                return false;
+            }
+
+            string bind = SelectedTciBind();
+
+            try { _tci?.Dispose(); } catch { }
+            _tci = null;
+
+            try
+            {
+                _tci = new TciServer { AllowControl = false, TrxCount = trx };
+                _tci.Status += s => Dispatcher.BeginInvoke(() =>
+                {
+                    Log("TCI: " + s);
+                    UpdateTciStatus();
+                });
+                // Обмен с клиентом — в общий лог (для отладки LogHX).
+                _tci.Log += s => Dispatcher.BeginInvoke(() => Log("TCI " + s));
+                _tci.Start(port, bind);
+
+                _tciPort = port;
+                _tciTrx = trx;
+                _tciBind = bind;
+                IniFile.Set("TCI", "Port", port);
+                IniFile.Set("TCI", "TrxCount", trx);
+                IniFile.Set("TCI", "Bind", bind);
+                IniFile.Set("TCI", "Enabled", 1);
+
+                ValidateTciPort();
+                ValidateTciTrx();
+                UpdateTciStatus();
+                return true;
+            }
+            catch (Exception ex)
+            {
+                Log($"TCI: не удалось запустить на {bind}:{port}: {ex.Message}");
+                try { _tci?.Dispose(); } catch { }
+                _tci = null;
+                UpdateTciStatus();
+                return false;
+            }
+        }
+
+        private void StopTciServer(bool save = true)
+        {
+            try { _tci?.Dispose(); } catch { }
+            _tci = null;
+            if (save) IniFile.Set("TCI", "Enabled", 0);
+            UpdateTciStatus();
+        }
+
+        private void UpdateTciStatus()
+        {
+            bool on = _tci?.IsRunning == true;
+
+            UpdateTciIcon();
+
+            if (TxtTciStatus != null)
+            {
+                if (on)
+                {
+                    string freq = _tci!.Frequency > 0
+                        ? $", {_tci.Frequency / 1000.0:0.000} кГц {_tci.Mode}"
+                        : "";
+                    TxtTciStatus.Text = $"{Loc.Instance.Text("TciListens")}: " +
+                        $"{_tci.BindAddress}:{_tci.Port}, " +
+                        $"{Loc.Instance.Text("TciClients")}: {_tci.ClientCount}{freq}";
+                }
+                else
+                {
+                    TxtTciStatus.Text = Loc.Instance.Text("TciOff");
+                }
+            }
+
+            if (ChkTciEnable != null && ChkTciEnable.IsChecked != on)
+            {
+                _tciUiUpdating = true;
+                ChkTciEnable.IsChecked = on;
+                _tciUiUpdating = false;
+            }
+        }
+
+        private void ChkTciEnable_Changed(object sender, RoutedEventArgs e)
+        {
+            if (_tciUiUpdating) return;
+
+            if (ChkTciEnable.IsChecked == true)
+            {
+                if (!StartTciServerFromUi())
+                {
+                    _tciUiUpdating = true;
+                    ChkTciEnable.IsChecked = false;
+                    _tciUiUpdating = false;
+                }
+            }
+            else
+            {
+                StopTciServer();
+            }
+        }
+
+        private void BtnTci_Click(object sender, RoutedEventArgs e)
+        {
+            if (_tciClientMode) ToggleTciClient();
+            else ToggleTciServer();
+        }
+
+        private void ToggleTciServer()
+        {
+            bool turnOn = _tci?.IsRunning != true;
+
+            _tciUiUpdating = true;
+            ChkTciEnable.IsChecked = turnOn;
+            _tciUiUpdating = false;
+
+            if (turnOn)
+            {
+                if (!StartTciServerFromUi())
+                {
+                    _tciUiUpdating = true;
+                    ChkTciEnable.IsChecked = false;
+                    _tciUiUpdating = false;
+                }
+            }
+            else
+            {
+                StopTciServer();
+            }
+        }
+
+        private void CmbTciBind_SelectionChanged(object sender, SelectionChangedEventArgs e)
+        {
+            if (_tciUiUpdating) return;
+
+            _tciBind = SelectedTciBind();
+            IniFile.Set("TCI", "Bind", _tciBind);
+
+            if (_tci?.IsRunning == true) StartTciServerFromUi();
+        }
+
+        private void TxtTciPort_TextChanged(object sender, TextChangedEventArgs e)
+        {
+            if (_tciUiUpdating) return;
+            ValidateTciPort();
+        }
+
+        private void TxtTciPort_PreviewTextInput(object sender, TextCompositionEventArgs e)
+        {
+            e.Handled = e.Text.Length == 0 || !e.Text.All(char.IsDigit);
+        }
+
+        private void TxtTciPort_Pasting(object sender, DataObjectPastingEventArgs e)
+        {
+            if (!e.DataObject.GetDataPresent(typeof(string)))
+            {
+                e.CancelCommand();
+                return;
+            }
+
+            string text = (string)e.DataObject.GetData(typeof(string))!;
+            if (text.Length == 0 || !text.All(char.IsDigit))
+                e.CancelCommand();
+        }
+
+        private void TxtTciPort_KeyDown(object sender, KeyEventArgs e)
+        {
+            if (e.Key == Key.Enter)
+            {
+                BtnTciApply_Click(sender, new RoutedEventArgs());
+                e.Handled = true;
+            }
+        }
+
+        private void BtnTciPortUp_Click(object sender, RoutedEventArgs e) => NudgeTciPort(+1);
+        private void BtnTciPortDown_Click(object sender, RoutedEventArgs e) => NudgeTciPort(-1);
+
+        private void NudgeTciPort(int delta)
+        {
+            int value = int.TryParse(TxtTciPort.Text, out int parsed) ? parsed : _tciPort;
+            value = Math.Clamp(value + delta, 1, 65535);
+
+            _tciUiUpdating = true;
+            TxtTciPort.Text = value.ToString();
+            _tciUiUpdating = false;
+            ValidateTciPort();
+        }
+
+        private bool TryGetTciTrx(out int trx)
+        {
+            trx = 0;
+            string? text = TxtTciTrx?.Text?.Trim();
+            return int.TryParse(text, out trx) && trx >= 1 && trx <= 8;
+        }
+
+        private void ValidateTciTrx()
+        {
+            if (TxtTciTrx == null) return;
+
+            if (TryGetTciTrx(out _))
+                TxtTciTrx.ClearValue(Control.BorderBrushProperty);
+            else
+                TxtTciTrx.BorderBrush = Brushes.Red;
+        }
+
+        private void TxtTciTrx_TextChanged(object sender, TextChangedEventArgs e)
+        {
+            if (_tciUiUpdating) return;
+            ValidateTciTrx();
+        }
+
+        private void TxtTciTrx_PreviewTextInput(object sender, TextCompositionEventArgs e)
+        {
+            e.Handled = e.Text.Length == 0 || !e.Text.All(char.IsDigit);
+        }
+
+        private void TxtTciTrx_Pasting(object sender, DataObjectPastingEventArgs e)
+        {
+            if (!e.DataObject.GetDataPresent(typeof(string)))
+            {
+                e.CancelCommand();
+                return;
+            }
+
+            string text = (string)e.DataObject.GetData(typeof(string))!;
+            if (text.Length == 0 || !text.All(char.IsDigit))
+                e.CancelCommand();
+        }
+
+        private void TxtTciTrx_KeyDown(object sender, KeyEventArgs e)
+        {
+            if (e.Key == Key.Enter)
+            {
+                BtnTciApply_Click(sender, new RoutedEventArgs());
+                e.Handled = true;
+            }
+        }
+
+        private void BtnTciTrxUp_Click(object sender, RoutedEventArgs e) => NudgeTciTrx(+1);
+        private void BtnTciTrxDown_Click(object sender, RoutedEventArgs e) => NudgeTciTrx(-1);
+
+        private void NudgeTciTrx(int delta)
+        {
+            int value = int.TryParse(TxtTciTrx.Text, out int parsed) ? parsed : _tciTrx;
+            value = Math.Clamp(value + delta, 1, 8);
+
+            _tciUiUpdating = true;
+            TxtTciTrx.Text = value.ToString();
+            _tciUiUpdating = false;
+            ValidateTciTrx();
+        }
+
+        private void BtnTciApply_Click(object sender, RoutedEventArgs e)
+        {
+            if (!TryGetTciPort(out int port))
+            {
+                ValidateTciPort();
+                MessageBox.Show(this, Loc.Instance.Text("TciPortInvalid"), "TCI",
+                                MessageBoxButton.OK, MessageBoxImage.Warning);
+                return;
+            }
+
+            if (!TryGetTciTrx(out int trx))
+            {
+                ValidateTciTrx();
+                MessageBox.Show(this, Loc.Instance.Text("TciTrxInvalid"), "TCI",
+                                MessageBoxButton.OK, MessageBoxImage.Warning);
+                return;
+            }
+
+            string bind = SelectedTciBind();
+            _tciPort = port;
+            _tciTrx = trx;
+            _tciBind = bind;
+            IniFile.Set("TCI", "Port", port);
+            IniFile.Set("TCI", "TrxCount", trx);
+            IniFile.Set("TCI", "Bind", bind);
+
+            if (ChkTciEnable.IsChecked == true)
+                StartTciServerFromUi();
+            else
+                UpdateTciStatus();
+        }
+
+        // ==================================================================
+        // TCI-клиент (IQ-поток)
+        // ==================================================================
+        private void BtnTciClientConnect_Click(object sender, RoutedEventArgs e) => ToggleTciClient();
+
+        private void ToggleTciClient()
+        {
+            if (_tciClient != null)
+            {
+                if (_tciClient.IsConnected || _tciClientConnecting)
+                {
+                    DisconnectTciClient();
+                    return;
+                }
+
+                // Неудачная/закрытая попытка — пробуем подключиться заново.
+                DisconnectTciClient();
+            }
+
+            if (!TryGetTciClientHost(out string host))
+            {
+                ValidateTciClientHost();
+                MessageBox.Show(this, Loc.Instance.Text("TciClientHostInvalid"), "TCI",
+                                MessageBoxButton.OK, MessageBoxImage.Warning);
+                return;
+            }
+
+            if (!TryGetTciClientPort(out int port))
+            {
+                ValidateTciClientPort();
+                MessageBox.Show(this, Loc.Instance.Text("TciPortInvalid"), "TCI",
+                                MessageBoxButton.OK, MessageBoxImage.Warning);
+                return;
+            }
+
+            _tciClientError = "";
+            _tciClientConnecting = true;
+
+            var client = new TciClient();
+            client.Status += s => Dispatcher.BeginInvoke(() =>
+            {
+                if (!ReferenceEquals(_tciClient, client)) return;
+                _tciClientConnecting = false;
+                Log(Loc.Instance.Text("TciClientLog") + ": " + s);
+                UpdateTciClientStatus();
+                UpdateTciIcon();
+            });
+            client.Log += s => Dispatcher.BeginInvoke(() => Log("TCI " + s));
+            client.Error += msg => Dispatcher.BeginInvoke(() =>
+            {
+                if (!ReferenceEquals(_tciClient, client)) return;
+                ShowTciClientError(host, port, msg);
+            });
+            client.Iq += OnTciIq;
+
+            _tciClient = client;
+            _tciClientHost = host;
+            _tciClientPort = port;
+            IniFile.Set("TCI", "ClientHost", host);
+            IniFile.Set("TCI", "ClientPort", port);
+
+            UpdateTciClientStatus();
+            UpdateTciIcon();
+
+            _ = client.ConnectAsync(host, port);
+        }
+
+        private void ShowTciClientError(string host, int port, string message)
+        {
+            _tciClientConnecting = false;
+            _tciClientError = message;
+            UpdateTciClientStatus();
+            UpdateTciIcon();
+
+            string text = string.Format(
+                Loc.Instance.Text("TciClientConnectFailed"), host, port, message);
+
+            MessageBox.Show(this, text, "TCI",
+                            MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
+
+        private void DisconnectTciClient()
+        {
+            var client = _tciClient;
+            _tciClient = null;
+            if (client == null) return;
+
+            try { client.Iq -= OnTciIq; } catch { }
+            try { client.Dispose(); } catch { }
+
+            RunOnUi(StopAudioOutput);
+
+            Volatile.Write(ref _tciIqRate, 0);
+            _tciClientError = "";
+            _tciClientConnecting = false;
+            UpdateTciClientStatus();
+            UpdateTciIcon();
+        }
+
+        private void OnTciIq(float[] i, float[] q, int rate)
+        {
+            if (!_tciClientMode) return;
+
+            if (rate > 0)
+            {
+                int prev = Volatile.Read(ref _tciIqRate);
+                if (prev != rate)
+                {
+                    Volatile.Write(ref _tciIqRate, rate);
+                    _demod.SetSampleRate(rate);
+                    _demod.Reset();
+
+                    // Аудиовыход открываем на частоте IQ-потока TCI-сервера
+                    // (демодуляция и АРУ/шумодав/нотч/громкость — в общем тракте).
+                    int r = rate;
+                    RunOnUi(() =>
+                    {
+                        if (_tciClientMode && _tciClient != null)
+                            StartAudioOutput(r);
+                    });
+                }
+            }
+
+            OnSamples(i, q);
+        }
+
+        // Выполнить действие в UI-потоке (события TCI приходят из потока WebSocket)
+        private void RunOnUi(Action action)
+        {
+            if (Dispatcher.CheckAccess()) action();
+            else Dispatcher.BeginInvoke(action);
+        }
+
+        private void UpdateTciClientStatus()
+        {
+            if (TxtTciClientStatus == null) return;
+
+            var client = _tciClient;
+            string text;
+
+            if (client?.IsConnected == true)
+            {
+                _tciClientConnecting = false;
+                text = $"{Loc.Instance.Text("TciConnected")}: {client.Host}:{client.Port}, " +
+                       $"IQ {Volatile.Read(ref _tciIqRate)}";
+                TxtTciClientStatus.ClearValue(TextBlock.ForegroundProperty);
+            }
+            else if (_tciClientConnecting)
+            {
+                text = Loc.Instance.Text("TciConnecting");
+                TxtTciClientStatus.ClearValue(TextBlock.ForegroundProperty);
+            }
+            else if (!string.IsNullOrEmpty(_tciClientError))
+            {
+                text = Loc.Instance.Text("TciError") + ": " + _tciClientError;
+                TxtTciClientStatus.SetResourceReference(TextBlock.ForegroundProperty, "WarnBrush");
+            }
+            else
+            {
+                text = Loc.Instance.Text("TciNotConnected");
+                TxtTciClientStatus.ClearValue(TextBlock.ForegroundProperty);
+            }
+
+            TxtTciClientStatus.Text = text;
+
+            if (BtnTciClientConnect != null)
+                BtnTciClientConnect.Content = client?.IsConnected == true
+                    ? Loc.Instance.Text("Disconnect")
+                    : _tciClientConnecting
+                        ? Loc.Instance.Text("TciCancel")
+                        : Loc.Instance.Text("Connect");
+        }
+
+        private bool TryGetTciClientHost(out string host)
+        {
+            host = TxtTciClientHost?.Text?.Trim() ?? "";
+            if (host.Length == 0) return false;
+            return Uri.CheckHostName(host) != UriHostNameType.Unknown;
+        }
+
+        private void ValidateTciClientHost()
+        {
+            if (TxtTciClientHost == null) return;
+
+            if (TryGetTciClientHost(out _))
+                TxtTciClientHost.ClearValue(Control.BorderBrushProperty);
+            else
+                TxtTciClientHost.BorderBrush = Brushes.Red;
+        }
+
+        private void TxtTciClientHost_TextChanged(object sender, TextChangedEventArgs e)
+        {
+            if (_tciModeUiUpdating) return;
+            ValidateTciClientHost();
+        }
+
+        private bool TryGetTciClientPort(out int port)
+        {
+            port = 0;
+            string? text = TxtTciClientPort?.Text?.Trim();
+            return int.TryParse(text, out port) && port >= 1 && port <= 65535;
+        }
+
+        private void ValidateTciClientPort()
+        {
+            if (TxtTciClientPort == null) return;
+
+            if (TryGetTciClientPort(out _))
+                TxtTciClientPort.ClearValue(Control.BorderBrushProperty);
+            else
+                TxtTciClientPort.BorderBrush = Brushes.Red;
+        }
+
+        private void TxtTciClientPort_PreviewTextInput(object sender, TextCompositionEventArgs e)
+        {
+            e.Handled = e.Text.Length == 0 || !e.Text.All(char.IsDigit);
+        }
+
+        private void TxtTciClientPort_TextChanged(object sender, TextChangedEventArgs e)
+        {
+            if (_tciModeUiUpdating) return;
+            ValidateTciClientPort();
+        }
+
+        private void PushTciState()
+        {
+            if (_tci == null) return;
+
+            ulong freq = DisplayFrequency();
+            if (freq == 0) return;
+
+            _tci.SetState(freq, TciMode(_demod.Mode));
+            UpdateTciStatus();
+        }
+
+        private static string TciMode(DemodMode mode) => mode switch
+        {
+            DemodMode.LSB => "LSB",
+            DemodMode.USB => "USB",
+            DemodMode.CW  => "CW",
+            DemodMode.FM  => "FM",
+            DemodMode.AM  => "AM",
+            _ => "USB"
+        };
+
         // FreeTune-смещение в прошивке: дисплей SDR показывает VFO + сдвиг.
         // Приложение демодулирует само, но аппаратный дисплей должен совпадать
         // с частотой на дисплее приложения.
@@ -3177,6 +5332,7 @@ namespace SdrWpf
         // Отправка LO в устройство (без сброса сдвига ±10 кГц)
         private void TuneDevice(ulong lo)
         {
+            if (_txState) return;
             if (_cat?.IsConnected != true) return;
 
             _bandExpect = null;
@@ -3194,6 +5350,8 @@ namespace SdrWpf
 
         private void OnFrequencyPicked(double freq)
         {
+            if (_txState) return;
+
             _bandExpect = null;
             // Как в WinForms: клик — шаг 100 Гц, Ctrl+клик — 1 кГц.
             // В WinForms частота настройки — это сам сдвиг демодуляции, а в WPF
@@ -3237,6 +5395,8 @@ namespace SdrWpf
 
         private void OnDemodCenterWheel(double center)
         {
+            if (_txState) return;
+
             _demod.CenterHz = (float)center;
             ClearTuneShift();
             UpdateShiftButtons();
@@ -3248,7 +5408,19 @@ namespace SdrWpf
             SyncFreeOffset();
         }
 
-        private double SpectrumRate => _source?.SampleRate ?? 48000;
+        private double SpectrumRate
+        {
+            get
+            {
+                if (_tciClientMode)
+                {
+                    int r = Volatile.Read(ref _tciIqRate);
+                    return r > 0 ? r : 48000;
+                }
+
+                return _source?.SampleRate ?? 48000;
+            }
+        }
 
         private static int DemodTypeCode(DemodMode mode) => mode switch
         {
@@ -3310,9 +5482,9 @@ namespace SdrWpf
         private void UpdateSMeter(float db)
         {
             if (SMeter == null) return;
-            if (float.IsNaN(db) || float.IsInfinity(db)) db = -121f;
+            if (float.IsNaN(db) || float.IsInfinity(db)) db = -127f;
 
-            _smPeakDb = Math.Clamp(Math.Max(db, _smPeakDb - 0.15f), -121f, -13f);
+            _smPeakDb = Math.Clamp(Math.Max(db, _smPeakDb - 0.15f), -127f, -13f);
 
             SMeter.LevelDb = db;
             SMeter.PeakDb = _smPeakDb;
@@ -3322,7 +5494,7 @@ namespace SdrWpf
                 string sp = ConvertToSMeter(_smPeakDb);
 
                 LblSMeterS.Text = FormatMv(db).PadRight(8);
-                LblSMeterDb.Text = $"{db,6:F1} dB";
+                LblSMeterDb.Text = $"{db,6:F1} dBm";
                 LblSMeterPeak.Text = $"{Loc.Instance.Text("Peak")} {sp.PadRight(5)}";
             }
         }
@@ -3511,7 +5683,7 @@ namespace SdrWpf
 
             int stepsBelow = (int)Math.Ceiling(-dbAboveS9 / 6.0f);
             int sNumber = 9 - stepsBelow;
-            sNumber = Math.Clamp(sNumber, 1, 9);
+            sNumber = Math.Clamp(sNumber, 0, 9);
             return $"S{sNumber}";
         }
 
@@ -3681,20 +5853,80 @@ namespace SdrWpf
             LblNnr.Text = $"{Loc.Instance.Text("NnrStrength")}: {_demod.NnrStrength * 100:0}%";
         }
 
-        private void BtnPtt_Down(object sender, MouseButtonEventArgs e)
+        // Кнопка PTT — переключатель: нажал — передача, нажал еще раз — прием.
+        private void BtnPtt_Click(object sender, RoutedEventArgs e)
         {
-            if (!BtnPtt.IsEnabled) return;
-            if (_cat?.IsConnected == true)
+            TogglePtt();
+        }
+
+        private void ToggleParamsWindow()
+        {
+            if (_tciClientMode) return;
+            if (_paramsWindow != null)
             {
-                BtnPtt.CaptureMouse();
-                _cat.CmdPtt(true);
+                _paramsWindow.Close();
+                return;
+            }
+            BtnSdrParams_Click(this, new RoutedEventArgs());
+        }
+
+        private void ToggleTxSetupWindow()
+        {
+            if (_tciClientMode) return;
+            if (_txSetupWindow != null)
+            {
+                _txSetupWindow.Close();
+                return;
+            }
+            BtnTxSetup_Click(this, new RoutedEventArgs());
+        }
+
+        /// <summary>
+        /// F1/F2/F3 — общая обработка из главного и дочерних окон.
+        /// Возвращает true, если клавиша обработана.
+        /// </summary>
+        public bool HandleHotkey(Key key)
+        {
+            switch (key)
+            {
+                case Key.F1: ToggleMicBridge();      return true;
+                case Key.F2:
+                    // ОСНОВНОЕ -> НАСТРОЙКИ -> TCI -> ОСНОВНОЕ
+                    if (PanelTabs != null && PanelTabs.Items.Count > 0)
+                    {
+                        PanelTabs.SelectedIndex =
+                            (PanelTabs.SelectedIndex + 1) % PanelTabs.Items.Count;
+                        return true;
+                    }
+                    return false;
+                case Key.F3: ToggleParamsWindow();   return true;
+                case Key.F4: ToggleTxSetupWindow();  return true;
+                case Key.F5:
+                    if (_tciClientMode) ToggleTciClient();
+                    else ToggleTciServer();
+                    return true;
+                case Key.Escape:
+                    if (_cat?.IsConnected == true)
+                    {
+                        TogglePtt();
+                        return true;
+                    }
+                    return false;
+                default: return false;
             }
         }
 
-        // ESC — переключение TX/RX: одно нажатие — передача, еще одно — прием
+        // ESC — переключение TX/RX: одно нажатие — передача, еще одно — прием.
         private void Window_KeyDown(object sender, KeyEventArgs e)
         {
-            if (e.Key != Key.Escape) return;
+            if (HandleHotkey(e.Key))
+                e.Handled = true;
+        }
+
+        // Общее переключение TX/RX для кнопки и ESC
+        private void TogglePtt()
+        {
+            if (_tciClientMode) return;
             if (_cat?.IsConnected != true) return;
 
             bool turnOn = !_txState;
@@ -3702,21 +5934,14 @@ namespace SdrWpf
 
             // Не ждем следующего @STAT — сразу обновляем интерфейс
             _txState = turnOn;
-            if (!turnOn) _demod.Reset();   // чистый старт приема после передачи
+            if (!turnOn)
+            {
+                // Поток RX возобновится не сразу — не даём watchdog'у
+                // сработать по старой метке до прихода первых отсчётов.
+                Interlocked.Exchange(ref _lastSamplesTicks, DateTime.UtcNow.Ticks);
+                _demod.Reset();   // чистый старт приема после передачи
+            }
             UpdateButtons();
-            e.Handled = true;
-        }
-
-        private void BtnPtt_Up(object sender, MouseButtonEventArgs e)
-        {
-            if (_cat?.IsConnected == true) _cat.CmdPtt(false);
-            if (BtnPtt.IsMouseCaptured) BtnPtt.ReleaseMouseCapture();
-        }
-
-        // Если кнопку отпустили вне ее (или она стала недоступна) — обязательно снимаем PTT
-        private void BtnPtt_LostCapture(object sender, MouseEventArgs e)
-        {
-            if (_cat?.IsConnected == true) _cat.CmdPtt(false);
         }
 
         // ==================================================================
@@ -3769,19 +5994,30 @@ namespace SdrWpf
                 _freqManager = new FrequencyManagerWindow
                 {
                     Owner = this,
-                    TuneRequested = OnFreqManagerTune
+                    TuneRequested = OnFreqManagerTune,
+                    CurrentState = GetReceiverState
                 };
                 _freqManager.Closed += (s, args) => _freqManager = null;
+                _freqManager.PrefillFromReceiver();
                 _freqManager.Show();
             }
             else
             {
+                _freqManager.PrefillFromReceiver();
                 _freqManager.Activate();
             }
         }
 
+        /// <summary>Частота на дисплее (кГц) и текущая мода для менеджера частот.</summary>
+        private (double FreqKhz, string Mode) GetReceiverState()
+        {
+            double hz = (double)_deviceLo + _demod.CenterHz;
+            return (hz / 1000.0, _demod.Mode.ToString());
+        }
+
         private bool OnFreqManagerTune(uint hz, string mode)
         {
+            if (_txState) return false;
             if (_cat?.IsConnected != true) return false;
 
             // Менеджер задает частоту настройки (то, что на дисплее).
@@ -3896,6 +6132,9 @@ namespace SdrWpf
             _specFill = IniFile.GetInt("Display", "SpectrumFill", 1) != 0;
             _iqFill = IniFile.GetInt("Display", "IqFill", 1) != 0;
             _pointInfo = IniFile.GetInt("UI", "PointInfo", 0) != 0;
+            _smLabelsAbove = IniFile.GetInt("UI", "SMeterLabelsAbove", 0) != 0;
+            _smHorizontal = IniFile.GetInt("UI", "SMeterHorizontal", 0) != 0;
+            GraphFonts.Large = IniFile.GetInt("UI", "GraphLargeFont", 0) != 0;
 
             // Цвета спектров (как в WinForms: [Spectrum] R,G,B) — отдельно для скина
             LoadGraphColors();
@@ -4021,6 +6260,11 @@ namespace SdrWpf
 
             SldNnr.IsEnabled = _demod.NnrEnabled;
             UpdateProcessingLabels();
+
+            // Мостик микрофона: запоминаем только выбранный микрофон.
+            // Сама галка при запуске принудительно выключена.
+            _micDeviceId = IniFile.Get("Mic", "DeviceId", "");
+            IniFile.Set("Mic", "Enabled", 0);
         }
 
         private void SaveSettings()
@@ -4122,9 +6366,18 @@ namespace SdrWpf
 
             _timer?.Stop();
             _catPollTimer?.Stop();
+            _txStatPollTimer?.Stop();
+            _tciStateTimer?.Stop();
+            try { _tci?.Dispose(); } catch { }
+            _tci = null;
+            IniFile.Set("TCI", "Enabled", 0);
             _terminal?.Close();
             _freqManager?.Close();
             StopSource();
+
+            // При закрытии приложения мостик принудительно выключаем.
+            StopMicBridge();
+            IniFile.Set("Mic", "Enabled", 0);
 
             try { _cat?.Disconnect(); } catch { }
             _cat = null;

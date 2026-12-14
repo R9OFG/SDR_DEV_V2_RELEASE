@@ -311,7 +311,7 @@ namespace SdrWpf.Controls
                 using var pointPaint = new SKPaint
                 {
                     Color = new SKColor(0xDE, 0xE4, 0xEF),
-                    TextSize = 10,
+                    TextSize = GraphFonts.InfoSize,
                     IsAntialias = true,
                     Typeface = SKTypeface.FromFamilyName("Consolas") ?? SKTypeface.Default
                 };

@@ -32,6 +32,20 @@
                 </StackPanel>
 
                 <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
+                    <Button x:Name="BtnMicBridge" Style="{StaticResource FlatButton}"
+                            Width="38" Height="42" Padding="6" Margin="0,0,6,0"
+                            ToolTip="Мостик микрофона (F1)"
+                            Click="BtnMicBridge_Click">
+                        <Path x:Name="IcoMic" Width="20" Height="20" Stretch="Uniform" Fill="Gray"
+                              Data="M12,14c1.66,0 2.99,-1.34 2.99,-3L15,5c0,-1.66 -1.34,-3 -3,-3S9,3.34 9,5v6c0,1.66 1.34,3 3,3z M17.3,11c0,3 -2.54,5.1 -5.3,5.1S6.7,14 6.7,11L5,11c0,3.41 2.72,6.23 6,6.72L11,21h2v-3.28c3.28,-0.48 6,-3.3 6,-6.72h-1.7z"/>
+                    </Button>
+                    <Button x:Name="BtnTci" Style="{StaticResource FlatButton}"
+                            Width="38" Height="42" Padding="6" Margin="0,0,6,0"
+                            ToolTip="{Binding [TciTooltip], Source={x:Static loc:Loc.Instance}}"
+                            Click="BtnTci_Click">
+                        <Path x:Name="IcoTci" Width="20" Height="20" Stretch="Uniform" Fill="Gray"
+                              Data="M12,21L15.6,16.2C14.6,15.4 13.3,15 12,15S9.4,15.4 8.4,16.2L12,21M12,3C7.95,3 4.21,4.34 1.2,6.6L3,9C5.5,7.1 8.6,6 12,6S18.5,7.1 21,9L22.8,6.6C19.8,4.34 16.05,3 12,3M12,9C9.3,9 6.81,9.9 4.8,11.4L6.6,13.8C8.1,12.67 10,12 12,12S15.9,12.67 17.4,13.8L19.2,11.4C17.19,9.9 14.7,9 12,9Z"/>
+                    </Button>
                     <controls:FrequencyDisplay x:Name="FreqDisplay" Width="300" Height="42"
                                                Margin="0,0,12,0" IsEnabled="False" Opacity="0.35"/>
                     <ComboBox x:Name="CmbBand" Width="118" Margin="0,0,10,0" FontSize="12"
@@ -40,8 +54,7 @@
                             Width="96" Margin="0,0,8,0" Click="BtnStartStop_Click"/>
                     <Button x:Name="BtnPtt" Content="PTT" Style="{StaticResource PttButton}"
                             Width="96" Margin="0,0,8,0" IsEnabled="False"
-                            PreviewMouseLeftButtonDown="BtnPtt_Down" PreviewMouseLeftButtonUp="BtnPtt_Up"
-                            LostMouseCapture="BtnPtt_LostCapture"/>
+                            Click="BtnPtt_Click"/>
                     <Button x:Name="BtnFreqManager" Style="{StaticResource FlatButton}"
                             Content="{Binding [FreqManagerShort], Source={x:Static loc:Loc.Instance}}"
                             Width="112" Margin="0,0,16,0" Click="BtnFreqManager_Click"/>
@@ -333,7 +346,7 @@
                                               SelectionChanged="CmbDevice_SelectionChanged"/>
                                     <TextBlock Text="{Binding [OutputDevice], Source={x:Static loc:Loc.Instance}}"
                                                Style="{StaticResource Label}"/>
-                                    <ComboBox x:Name="CmbOutput" Margin="0,4,0,8" DropDownOpened="CmbOutput_DropDownOpened"/>
+                                    <ComboBox x:Name="CmbOutput" Margin="0,4,0,8" DropDownOpened="CmbOutput_DropDownOpened" SelectionChanged="CmbOutput_SelectionChanged"/>
 
                                     <CheckBox x:Name="ChkAutoStart" Margin="0,0,0,8"
                                               Content="{Binding [AutoStart], Source={x:Static loc:Loc.Instance}}"
@@ -392,7 +405,7 @@
                                 </StackPanel>
                             </Border>
 
-                            <!-- Параметры SDR — отдельное окно -->
+                            <!-- Параметры SDR и настройка передатчика — отдельные окна -->
                             <Border Style="{StaticResource Card}">
                                 <StackPanel>
                                     <TextBlock Text="{Binding [SdrParams], Source={x:Static loc:Loc.Instance}}"
@@ -401,6 +414,10 @@
                                             IsEnabled="False"
                                             Content="{Binding [OpenParams], Source={x:Static loc:Loc.Instance}}"
                                             Click="BtnSdrParams_Click"/>
+                                    <Button x:Name="BtnTxSetup" Style="{StaticResource FlatButton}"
+                                            IsEnabled="False" Margin="0,8,0,0"
+                                            Content="{Binding [OpenTxSetup], Source={x:Static loc:Loc.Instance}}"
+                                            Click="BtnTxSetup_Click"/>
                                 </StackPanel>
                             </Border>
 
@@ -412,6 +429,12 @@
                                 <StackPanel>
                                     <TextBlock Text="{Binding [Parameters], Source={x:Static loc:Loc.Instance}}"
                                                Style="{StaticResource SectionTitle}"/>
+
+                                    <CheckBox x:Name="ChkSetupMode" Margin="0,4,0,0"
+                                              Content="{Binding [SetupMode], Source={x:Static loc:Loc.Instance}}"
+                                              Checked="ChkSetupMode_Changed" Unchecked="ChkSetupMode_Changed"/>
+                                    <TextBlock Text="{Binding [SetupModeHint], Source={x:Static loc:Loc.Instance}}"
+                                               Style="{StaticResource Label}" Margin="0,2,0,10" TextWrapping="Wrap"/>
 
                                     <TextBlock Text="{Binding [Xtall], Source={x:Static loc:Loc.Instance}}"
                                                Style="{StaticResource Label}"/>
@@ -454,6 +477,57 @@
                                     <CheckBox x:Name="ChkFree" Margin="0,2,0,0"
                                               Content="{Binding [FreeTune], Source={x:Static loc:Loc.Instance}}"
                                               Checked="ChkFree_Changed" Unchecked="ChkFree_Changed"/>
+
+                                    <TextBlock Text="{Binding [DisplayLight], Source={x:Static loc:Loc.Instance}}"
+                                               Style="{StaticResource Label}" Margin="0,12,0,0"/>
+                                    <ComboBox x:Name="CmbBacklight" Margin="0,4,0,10"
+                                              SelectionChanged="CmbBacklight_SelectionChanged"/>
+
+                                    <CheckBox x:Name="ChkAgcParams" Margin="0,12,0,0"
+                                              Content="{Binding [Agc], Source={x:Static loc:Loc.Instance}}"
+                                              Checked="ChkAgcParams_Changed" Unchecked="ChkAgcParams_Changed"/>
+
+                                    <TextBlock Text="{Binding [SMetrCorr], Source={x:Static loc:Loc.Instance}}"
+                                               Style="{StaticResource Label}" Margin="0,10,0,0"/>
+                                    <Grid Margin="0,4,0,8">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition/>
+                                            <ColumnDefinition Width="8"/>
+                                            <ColumnDefinition Width="Auto"/>
+                                        </Grid.ColumnDefinitions>
+                                        <TextBox x:Name="TxtSMetr" VerticalContentAlignment="Center"/>
+                                        <Button Grid.Column="2" Style="{StaticResource FlatButton}"
+                                                Content="{Binding [Apply], Source={x:Static loc:Loc.Instance}}"
+                                                Click="BtnSMetrSet_Click"/>
+                                    </Grid>
+
+                                    <TextBlock Text="{Binding [PlotTop], Source={x:Static loc:Loc.Instance}}"
+                                               Style="{StaticResource Label}"/>
+                                    <Grid Margin="0,4,0,8">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition/>
+                                            <ColumnDefinition Width="8"/>
+                                            <ColumnDefinition Width="Auto"/>
+                                        </Grid.ColumnDefinitions>
+                                        <TextBox x:Name="TxtPlotTop" VerticalContentAlignment="Center"/>
+                                        <Button Grid.Column="2" Style="{StaticResource FlatButton}"
+                                                Content="{Binding [Apply], Source={x:Static loc:Loc.Instance}}"
+                                                Click="BtnPlotTopSet_Click"/>
+                                    </Grid>
+
+                                    <TextBlock Text="{Binding [PlotRange], Source={x:Static loc:Loc.Instance}}"
+                                               Style="{StaticResource Label}"/>
+                                    <Grid Margin="0,4,0,0">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition/>
+                                            <ColumnDefinition Width="8"/>
+                                            <ColumnDefinition Width="Auto"/>
+                                        </Grid.ColumnDefinitions>
+                                        <TextBox x:Name="TxtPlotRange" VerticalContentAlignment="Center"/>
+                                        <Button Grid.Column="2" Style="{StaticResource FlatButton}"
+                                                Content="{Binding [Apply], Source={x:Static loc:Loc.Instance}}"
+                                                Click="BtnPlotRangeSet_Click"/>
+                                    </Grid>
                                 </StackPanel>
                             </Border>
 
@@ -503,6 +577,11 @@
                                                 Content="{Binding [Apply], Source={x:Static loc:Loc.Instance}}"
                                                 Click="BtnPhSet_Click"/>
                                     </Grid>
+
+                                    <Button x:Name="BtnResetCorr" Margin="0,14,0,0"
+                                            Style="{StaticResource FlatButton}"
+                                            Content="{Binding [ResetCorr], Source={x:Static loc:Loc.Instance}}"
+                                            Click="BtnResetCorr_Click"/>
                                 </StackPanel>
                             </Border>
 
@@ -661,6 +740,125 @@
                                 </StackPanel>
                             </Border>
 
+                        </StackPanel>
+                    </ScrollViewer>
+                </TabItem>
+
+                <!-- ===== Вкладка 3: TCI ===== -->
+                <TabItem x:Name="TabTci" Header="{Binding [TabTci], Source={x:Static loc:Loc.Instance}}">
+                    <ScrollViewer VerticalScrollBarVisibility="Auto" Margin="0,8,0,0" Padding="0,0,10,0">
+                        <StackPanel>
+                            <Border Style="{StaticResource Card}">
+                                <StackPanel>
+                                    <TextBlock Text="{Binding [TciSection], Source={x:Static loc:Loc.Instance}}"
+                                               Style="{StaticResource SectionTitle}"/>
+
+                                    <TextBlock Text="{Binding [TciMode], Source={x:Static loc:Loc.Instance}}"
+                                               Style="{StaticResource Label}" Margin="0,6,0,0"/>
+                                    <ComboBox x:Name="CmbTciMode" Margin="0,2,0,0"
+                                              SelectionChanged="CmbTciMode_SelectionChanged">
+                                        <ComboBoxItem Content="{Binding [TciModeServer], Source={x:Static loc:Loc.Instance}}"/>
+                                        <ComboBoxItem Content="{Binding [TciModeClient], Source={x:Static loc:Loc.Instance}}"/>
+                                    </ComboBox>
+
+                                    <!-- Настройки сервера -->
+                                    <StackPanel x:Name="PnlTciServer" Margin="0,4,0,0">
+                                    <CheckBox x:Name="ChkTciEnable" Margin="0,4,0,0"
+                                              Content="{Binding [TciEnable], Source={x:Static loc:Loc.Instance}}"
+                                              Checked="ChkTciEnable_Changed" Unchecked="ChkTciEnable_Changed"/>
+
+                                    <TextBlock Text="{Binding [TciBind], Source={x:Static loc:Loc.Instance}}"
+                                               Style="{StaticResource Label}" Margin="0,10,0,0"/>
+                                    <ComboBox x:Name="CmbTciBind" Margin="0,2,0,0"
+                                              SelectionChanged="CmbTciBind_SelectionChanged"/>
+
+                                    <TextBlock Text="{Binding [TciPort], Source={x:Static loc:Loc.Instance}}"
+                                               Style="{StaticResource Label}" Margin="0,10,0,0"/>
+                                    <Grid Margin="0,2,0,0">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="110"/>
+                                            <ColumnDefinition Width="Auto"/>
+                                            <ColumnDefinition/>
+                                        </Grid.ColumnDefinitions>
+
+                                        <TextBox x:Name="TxtTciPort" Grid.Column="0" MaxLength="5"
+                                                 VerticalAlignment="Center" TextAlignment="Right"
+                                                 PreviewTextInput="TxtTciPort_PreviewTextInput"
+                                                 TextChanged="TxtTciPort_TextChanged"
+                                                 KeyDown="TxtTciPort_KeyDown"/>
+
+                                        <StackPanel Grid.Column="1" Margin="4,0,0,0">
+                                            <Button x:Name="BtnTciPortUp" Content="▲"
+                                                    Height="15" Width="22" Padding="0" FontSize="8"
+                                                    Click="BtnTciPortUp_Click"/>
+                                            <Button x:Name="BtnTciPortDown" Content="▼"
+                                                    Height="15" Width="22" Padding="0" FontSize="8"
+                                                    Margin="0,2,0,0" Click="BtnTciPortDown_Click"/>
+                                        </StackPanel>
+
+                                        <Button x:Name="BtnTciApply" Grid.Column="2"
+                                                Content="{Binding [TciApply], Source={x:Static loc:Loc.Instance}}"
+                                                Style="{StaticResource FlatButton}" Padding="10,2"
+                                                Margin="10,0,0,0" HorizontalAlignment="Left"
+                                                Click="BtnTciApply_Click"/>
+                                    </Grid>
+
+                                    <TextBlock Text="{Binding [TciTrxCount], Source={x:Static loc:Loc.Instance}}"
+                                               Style="{StaticResource Label}" Margin="0,10,0,0"/>
+                                    <Grid Margin="0,2,0,0">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="110"/>
+                                            <ColumnDefinition Width="Auto"/>
+                                            <ColumnDefinition/>
+                                        </Grid.ColumnDefinitions>
+
+                                        <TextBox x:Name="TxtTciTrx" Grid.Column="0" MaxLength="1"
+                                                 VerticalAlignment="Center" TextAlignment="Right"
+                                                 PreviewTextInput="TxtTciTrx_PreviewTextInput"
+                                                 TextChanged="TxtTciTrx_TextChanged"
+                                                 KeyDown="TxtTciTrx_KeyDown"/>
+
+                                        <StackPanel Grid.Column="1" Margin="4,0,0,0">
+                                            <Button x:Name="BtnTciTrxUp" Content="▲"
+                                                    Height="15" Width="22" Padding="0" FontSize="8"
+                                                    Click="BtnTciTrxUp_Click"/>
+                                            <Button x:Name="BtnTciTrxDown" Content="▼"
+                                                    Height="15" Width="22" Padding="0" FontSize="8"
+                                                    Margin="0,2,0,0" Click="BtnTciTrxDown_Click"/>
+                                        </StackPanel>
+                                    </Grid>
+
+                                    <TextBlock x:Name="TxtTciStatus" Style="{StaticResource Label}"
+                                               Margin="0,8,0,0" TextWrapping="Wrap"/>
+                                    </StackPanel>
+
+                                    <!-- Настройки клиента (IQ) -->
+                                    <StackPanel x:Name="PnlTciClient" Margin="0,4,0,0" Visibility="Collapsed">
+                                        <TextBlock Text="{Binding [TciClientSection], Source={x:Static loc:Loc.Instance}}"
+                                                   Style="{StaticResource SectionTitle}" Margin="0,4,0,0"/>
+
+                                        <TextBlock Text="{Binding [TciClientHost], Source={x:Static loc:Loc.Instance}}"
+                                                   Style="{StaticResource Label}" Margin="0,8,0,0"/>
+                                        <TextBox x:Name="TxtTciClientHost" Margin="0,2,0,0"
+                                                 TextChanged="TxtTciClientHost_TextChanged"/>
+
+                                        <TextBlock Text="{Binding [TciClientPort], Source={x:Static loc:Loc.Instance}}"
+                                                   Style="{StaticResource Label}" Margin="0,8,0,0"/>
+                                        <TextBox x:Name="TxtTciClientPort" MaxLength="5" Width="90"
+                                                 HorizontalAlignment="Left" TextAlignment="Right"
+                                                 PreviewTextInput="TxtTciClientPort_PreviewTextInput"
+                                                 TextChanged="TxtTciClientPort_TextChanged"/>
+
+                                        <Button x:Name="BtnTciClientConnect" Style="{StaticResource FlatButton}"
+                                                Margin="0,8,0,0" HorizontalAlignment="Left" Padding="10,2"
+                                                Content="{Binding [Connect], Source={x:Static loc:Loc.Instance}}"
+                                                Click="BtnTciClientConnect_Click"/>
+
+                                        <TextBlock x:Name="TxtTciClientStatus" Style="{StaticResource Label}"
+                                                   Margin="0,8,0,0" TextWrapping="Wrap"/>
+                                    </StackPanel>
+                                </StackPanel>
+                            </Border>
                         </StackPanel>
                     </ScrollViewer>
                 </TabItem>

@@ -1,0 +1,298 @@
+<Window x:Class="SdrWpf.TxSetupWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:loc="clr-namespace:SdrWpf"
+        xmlns:ui="clr-namespace:SdrWpf.Controls"
+        Title="{Binding [TxSetupTitle], Source={x:Static loc:Loc.Instance}}"
+        Width="460" Height="760"
+        MinWidth="440" MinHeight="300"
+        WindowStartupLocation="CenterOwner"
+        Background="{DynamicResource BgBrush}"
+        Foreground="{DynamicResource TextBrush}"
+        FontFamily="Segoe UI">
+    <Grid Margin="12">
+        <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="0,0,10,0">
+            <StackPanel x:Name="ControlsHost" IsEnabled="False">
+
+                <!-- ТЕСТЫ -->
+                <Border Style="{StaticResource Card}">
+                    <StackPanel>
+                        <TextBlock Text="{Binding [Tests], Source={x:Static loc:Loc.Instance}}"
+                                   Style="{StaticResource SectionTitle}"/>
+                        <CheckBox x:Name="ChkUacRedirect" Margin="0,4,0,0"
+                                  Content="{Binding [UacRedirect], Source={x:Static loc:Loc.Instance}}"
+                                  Checked="ChkUacRedirect_Changed"
+                                  Unchecked="ChkUacRedirect_Changed"/>
+                        <TextBlock Text="{Binding [UacRedirectHint], Source={x:Static loc:Loc.Instance}}"
+                                   Style="{StaticResource Label}"
+                                   Margin="0,4,0,0" TextWrapping="Wrap"/>
+
+                        <CheckBox x:Name="ChkPwmTest" Margin="0,10,0,0"
+                                  Content="{Binding [PwmAmpTest], Source={x:Static loc:Loc.Instance}}"
+                                  Checked="ChkPwmTest_Changed"
+                                  Unchecked="ChkPwmTest_Changed"/>
+                        <TextBlock Text="{Binding [PwmAmpTestHint], Source={x:Static loc:Loc.Instance}}"
+                                   Style="{StaticResource Label}"
+                                   Margin="0,3,0,0" TextWrapping="Wrap"/>
+
+                        <CheckBox x:Name="ChkPhaseTest" Margin="0,10,0,0"
+                                  Content="{Binding [PhasePathTest], Source={x:Static loc:Loc.Instance}}"
+                                  Checked="ChkPhaseTest_Changed"
+                                  Unchecked="ChkPhaseTest_Changed"/>
+                        <TextBlock Text="{Binding [PhasePathTestHint], Source={x:Static loc:Loc.Instance}}"
+                                   Style="{StaticResource Label}"
+                                   Margin="0,3,0,0" TextWrapping="Wrap"/>
+
+                        <CheckBox x:Name="ChkRelayTest" Margin="0,10,0,0"
+                                  Content="{Binding [RelayTest], Source={x:Static loc:Loc.Instance}}"
+                                  Checked="ChkRelayTest_Changed"
+                                  Unchecked="ChkRelayTest_Changed"/>
+                        <TextBlock Text="{Binding [RelayTestHint], Source={x:Static loc:Loc.Instance}}"
+                                   Style="{StaticResource Label}"
+                                   Margin="0,3,0,0" TextWrapping="Wrap"/>
+                    </StackPanel>
+                </Border>
+
+                <!-- ТЕСТОВЫЕ СИГНАЛЫ -->
+                <Border Style="{StaticResource Card}">
+                    <StackPanel>
+                        <TextBlock Text="{Binding [TxSignals], Source={x:Static loc:Loc.Instance}}"
+                                   Style="{StaticResource SectionTitle}"/>
+
+                        <StackPanel Orientation="Horizontal">
+                            <CheckBox x:Name="ChkTone" Margin="0,2,0,0"
+                                      Content="{Binding [Tone], Source={x:Static loc:Loc.Instance}}"
+                                      Checked="ChkTone_Changed" Unchecked="ChkTone_Changed"/>
+                            <CheckBox x:Name="ChkTremolo" Margin="16,2,0,0" IsEnabled="False"
+                                      Content="{Binding [Tremolo], Source={x:Static loc:Loc.Instance}}"
+                                      ToolTip="{Binding [TremoloHint], Source={x:Static loc:Loc.Instance}}"
+                                      Checked="ChkTremolo_Changed" Unchecked="ChkTremolo_Changed"/>
+                        </StackPanel>
+                        <CheckBox x:Name="ChkNoise" Margin="0,4,0,0"
+                                  Content="{Binding [Noise], Source={x:Static loc:Loc.Instance}}"
+                                  Checked="ChkNoise_Changed" Unchecked="ChkNoise_Changed"/>
+
+                        <TextBlock Text="{Binding [Tone1Freq], Source={x:Static loc:Loc.Instance}}"
+                                   Style="{StaticResource Label}" Margin="0,10,0,0"/>
+                        <Grid Margin="0,2,0,0">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition/>
+                                <ColumnDefinition Width="58"/>
+                            </Grid.ColumnDefinitions>
+                            <Slider x:Name="SldTone1Hz" Minimum="100" Maximum="2400" Value="1000"
+                                    SmallChange="1" LargeChange="10"
+                                    VerticalAlignment="Center" Margin="0,0,6,0"
+                                    ValueChanged="Slider_ValueChanged"/>
+                            <TextBlock Grid.Column="1" x:Name="TxtTone1Hz" Text="1000 Гц"
+                                       Style="{StaticResource ValueText}" TextAlignment="Right"/>
+                        </Grid>
+
+                        <TextBlock Text="{Binding [Tone1Level], Source={x:Static loc:Loc.Instance}}"
+                                   Style="{StaticResource Label}" Margin="0,6,0,0"/>
+                        <Grid Margin="0,2,0,0">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition/>
+                                <ColumnDefinition Width="58"/>
+                            </Grid.ColumnDefinitions>
+                            <Slider x:Name="SldTone1Lvl" Minimum="1" Maximum="120" Value="30"
+                                    SmallChange="1" LargeChange="10"
+                                    VerticalAlignment="Center" Margin="0,0,6,0"
+                                    ValueChanged="Slider_ValueChanged"/>
+                            <TextBlock Grid.Column="1" x:Name="TxtTone1Lvl" Text="30"
+                                       Style="{StaticResource ValueText}" TextAlignment="Right"/>
+                        </Grid>
+
+                        <CheckBox x:Name="ChkTone2" Margin="0,10,0,0"
+                                  Content="{Binding [Tone2], Source={x:Static loc:Loc.Instance}}"
+                                  Checked="ChkTone2_Changed" Unchecked="ChkTone2_Changed"/>
+
+                        <TextBlock Text="{Binding [Tone2Freq], Source={x:Static loc:Loc.Instance}}"
+                                   Style="{StaticResource Label}" Margin="0,8,0,0"/>
+                        <Grid Margin="0,2,0,0">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition/>
+                                <ColumnDefinition Width="58"/>
+                            </Grid.ColumnDefinitions>
+                            <Slider x:Name="SldTone2Hz" Minimum="100" Maximum="2400" Value="1900"
+                                    SmallChange="1" LargeChange="10"
+                                    VerticalAlignment="Center" Margin="0,0,6,0"
+                                    ValueChanged="Slider_ValueChanged"/>
+                            <TextBlock Grid.Column="1" x:Name="TxtTone2Hz" Text="1900 Гц"
+                                       Style="{StaticResource ValueText}" TextAlignment="Right"/>
+                        </Grid>
+
+                        <TextBlock Text="{Binding [Tone2Level], Source={x:Static loc:Loc.Instance}}"
+                                   Style="{StaticResource Label}" Margin="0,6,0,0"/>
+                        <Grid Margin="0,2,0,0">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition/>
+                                <ColumnDefinition Width="58"/>
+                            </Grid.ColumnDefinitions>
+                            <Slider x:Name="SldTone2Lvl" Minimum="1" Maximum="120" Value="10"
+                                    SmallChange="1" LargeChange="10"
+                                    VerticalAlignment="Center" Margin="0,0,6,0"
+                                    ValueChanged="Slider_ValueChanged"/>
+                            <TextBlock Grid.Column="1" x:Name="TxtTone2Lvl" Text="10"
+                                       Style="{StaticResource ValueText}" TextAlignment="Right"/>
+                        </Grid>
+                    </StackPanel>
+                </Border>
+
+                <!-- ПОЛОСА И СИНХРОНИЗАЦИЯ -->
+                <Border Style="{StaticResource Card}">
+                    <StackPanel>
+                        <TextBlock Text="{Binding [BandSync], Source={x:Static loc:Loc.Instance}}"
+                                   Style="{StaticResource SectionTitle}"/>
+
+                        <TextBlock Text="{Binding [Hilbert], Source={x:Static loc:Loc.Instance}}"
+                                   Style="{StaticResource Label}"/>
+                        <ComboBox x:Name="CmbHilbert" Margin="0,4,0,8"
+                                  SelectionChanged="CmbHilbert_SelectionChanged"/>
+
+                        <TextBlock Text="{Binding [BwHigh], Source={x:Static loc:Loc.Instance}}"
+                                   Style="{StaticResource Label}"/>
+                        <Grid Margin="0,2,0,0">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition/>
+                                <ColumnDefinition Width="64"/>
+                            </Grid.ColumnDefinitions>
+                            <Slider x:Name="SldBwHigh" Minimum="500" Maximum="3400" Value="2800"
+                                    SmallChange="1" LargeChange="10"
+                                    VerticalAlignment="Center" Margin="0,0,6,0"
+                                    ValueChanged="Slider_ValueChanged"/>
+                            <TextBlock Grid.Column="1" x:Name="TxtBwHigh" Text="2800 Гц"
+                                       Style="{StaticResource ValueText}" TextAlignment="Right"/>
+                        </Grid>
+
+                        <TextBlock Text="{Binding [Sync], Source={x:Static loc:Loc.Instance}}"
+                                   Style="{StaticResource Label}" Margin="0,8,0,0"/>
+                        <Grid Margin="0,2,0,0">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition/>
+                                <ColumnDefinition Width="52"/>
+                            </Grid.ColumnDefinitions>
+                            <Slider x:Name="SldSync" Minimum="-60" Maximum="60" Value="0"
+                                    SmallChange="1" LargeChange="10" Tag="1"
+                                    TickFrequency="1" IsSnapToTickEnabled="True"
+                                    VerticalAlignment="Center" Margin="0,0,6,0"
+                                    ValueChanged="Slider_ValueChanged"/>
+                            <TextBlock Grid.Column="1" x:Name="TxtSync" Text="0.0"
+                                       Style="{StaticResource ValueText}" TextAlignment="Right"/>
+                        </Grid>
+
+                        <TextBlock Text="{Binding [EnvStat], Source={x:Static loc:Loc.Instance}}"
+                                   Style="{StaticResource Label}" Margin="0,10,0,0"/>
+                        <TextBlock x:Name="TxtEnvStat" Text="A=0  MAX=0"
+                                   Style="{StaticResource ValueText}" Margin="0,2,0,0"/>
+                    </StackPanel>
+                </Border>
+
+                <!-- ЗВУК С ПК -->
+                <Border Style="{StaticResource Card}">
+                    <StackPanel>
+                        <TextBlock Text="{Binding [PcAudio], Source={x:Static loc:Loc.Instance}}"
+                                   Style="{StaticResource SectionTitle}"/>
+
+                        <CheckBox x:Name="ChkUacSsb" Margin="0,2,0,0"
+                                  Content="{Binding [UacSsb], Source={x:Static loc:Loc.Instance}}"
+                                  Checked="ChkUacSsb_Changed" Unchecked="ChkUacSsb_Changed"/>
+
+                        <TextBlock Text="{Binding [MicDevice], Source={x:Static loc:Loc.Instance}}"
+                                   Style="{StaticResource Label}" Margin="0,10,0,0"/>
+                        <ComboBox x:Name="CmbMic" Margin="0,2,0,0"
+                                  DropDownOpened="CmbMic_DropDownOpened"
+                                  SelectionChanged="CmbMic_SelectionChanged"/>
+
+                        <TextBlock Text="{Binding [MicLevel], Source={x:Static loc:Loc.Instance}}"
+                                   Style="{StaticResource Label}" Margin="0,10,0,0"/>
+                        <ui:LevelMeter x:Name="MicLevelMeter" Height="12" Margin="0,2,0,0"/>
+
+                        <TextBlock x:Name="LblMicVol" Style="{StaticResource Label}" Margin="0,10,0,0"/>
+                        <Grid Margin="0,2,0,0">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition/>
+                                <ColumnDefinition Width="52"/>
+                            </Grid.ColumnDefinitions>
+                            <Slider x:Name="SldMicVol" Minimum="0" Maximum="100" Value="50"
+                                    SmallChange="1" LargeChange="10"
+                                    VerticalAlignment="Center" Margin="0,0,6,0"
+                                    ValueChanged="SldMicVol_Changed"/>
+                            <TextBlock x:Name="TxtMicVol" Grid.Column="1" Text="50 %"
+                                       Style="{StaticResource ValueText}" TextAlignment="Right"/>
+                        </Grid>
+
+                        <CheckBox x:Name="ChkMicBridge" Margin="0,8,0,0"
+                                  Content="{Binding [MicBridge], Source={x:Static loc:Loc.Instance}}"
+                                  Checked="ChkMicBridge_Changed" Unchecked="ChkMicBridge_Changed"/>
+                        <TextBlock Text="{Binding [MicBridgeHint], Source={x:Static loc:Loc.Instance}}"
+                                   Style="{StaticResource Label}"
+                                   Margin="0,3,0,0" TextWrapping="Wrap"/>
+
+                        <TextBlock Text="{Binding [VoiceVol], Source={x:Static loc:Loc.Instance}}"
+                                   Style="{StaticResource Label}" Margin="0,10,0,0"/>
+                        <Grid Margin="0,2,0,0">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition/>
+                                <ColumnDefinition Width="52"/>
+                            </Grid.ColumnDefinitions>
+                            <Slider x:Name="SldVoiceVol" Minimum="0" Maximum="100" Value="10"
+                                    SmallChange="1" LargeChange="10"
+                                    VerticalAlignment="Center" Margin="0,0,6,0"
+                                    ValueChanged="Slider_ValueChanged"/>
+                            <TextBlock Grid.Column="1" x:Name="TxtVoiceVol" Text="10 %"
+                                       Style="{StaticResource ValueText}" TextAlignment="Right"/>
+                        </Grid>
+
+                        <TextBlock Text="{Binding [EqLow], Source={x:Static loc:Loc.Instance}}"
+                                   Style="{StaticResource Label}" Margin="0,8,0,0"/>
+                        <Grid Margin="0,2,0,0">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition/>
+                                <ColumnDefinition Width="48"/>
+                            </Grid.ColumnDefinitions>
+                            <Slider x:Name="SldEqLow" Minimum="-12" Maximum="12" Value="0"
+                                    SmallChange="1" LargeChange="1" Tag="1"
+                                    TickFrequency="1" IsSnapToTickEnabled="True"
+                                    VerticalAlignment="Center" Margin="0,0,6,0"
+                                    ValueChanged="Slider_ValueChanged"/>
+                            <TextBlock Grid.Column="1" x:Name="TxtEqLow" Text="0"
+                                       Style="{StaticResource ValueText}" TextAlignment="Right"/>
+                        </Grid>
+
+                        <TextBlock Text="{Binding [EqMid], Source={x:Static loc:Loc.Instance}}"
+                                   Style="{StaticResource Label}" Margin="0,4,0,0"/>
+                        <Grid Margin="0,2,0,0">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition/>
+                                <ColumnDefinition Width="48"/>
+                            </Grid.ColumnDefinitions>
+                            <Slider x:Name="SldEqMid" Minimum="-12" Maximum="12" Value="0"
+                                    SmallChange="1" LargeChange="1" Tag="1"
+                                    TickFrequency="1" IsSnapToTickEnabled="True"
+                                    VerticalAlignment="Center" Margin="0,0,6,0"
+                                    ValueChanged="Slider_ValueChanged"/>
+                            <TextBlock Grid.Column="1" x:Name="TxtEqMid" Text="0"
+                                       Style="{StaticResource ValueText}" TextAlignment="Right"/>
+                        </Grid>
+
+                        <TextBlock Text="{Binding [EqHigh], Source={x:Static loc:Loc.Instance}}"
+                                   Style="{StaticResource Label}" Margin="0,4,0,0"/>
+                        <Grid Margin="0,2,0,0">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition/>
+                                <ColumnDefinition Width="48"/>
+                            </Grid.ColumnDefinitions>
+                            <Slider x:Name="SldEqHigh" Minimum="-12" Maximum="12" Value="0"
+                                    SmallChange="1" LargeChange="1" Tag="1"
+                                    TickFrequency="1" IsSnapToTickEnabled="True"
+                                    VerticalAlignment="Center" Margin="0,0,6,0"
+                                    ValueChanged="Slider_ValueChanged"/>
+                            <TextBlock Grid.Column="1" x:Name="TxtEqHigh" Text="0"
+                                       Style="{StaticResource ValueText}" TextAlignment="Right"/>
+                        </Grid>
+                    </StackPanel>
+                </Border>
+            </StackPanel>
+        </ScrollViewer>
+    </Grid>
+</Window>

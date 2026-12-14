@@ -1,14 +1,3 @@
-﻿/*
- *  DemodEngine.cs
- *  
- *  Sdr.Core (SDR_DEV_WPF)
- *  Version: 2.0.0 beta
- *  Modified: 02-12-2026
- *  
- *  Autor: R9OFG.RU https://r9ofg.ru/
- *  
- */
-
 using System;
 
 namespace SDR_DEV_APP
@@ -314,6 +303,7 @@ namespace SDR_DEV_APP
             for (int k = 0; k < n; k++)
             {
                 float sample = haveRaw ? rawAudio[k] : aS[k] * BaseGain;
+                float sqLevel;
 
                 if (AgcEnabled)
                 {
@@ -321,6 +311,11 @@ namespace SDR_DEV_APP
 
                     if (env > envAvg) envAvg += _agcAlphaAttack * (env - envAvg);
                     else envAvg += _agcAlphaDecay * (env - envAvg);
+
+                    // Уровень для шумоподавителя берём ДО шумового порога АРУ:
+                    // иначе пол AgcNoiseGate не даёт гейту закрыться на малых
+                    // порогах, и часть шкалы «не работает».
+                    sqLevel = envAvg;
 
                     if (envAvg < AgcNoiseGate) envAvg = AgcNoiseGate;
 
@@ -351,13 +346,15 @@ namespace SDR_DEV_APP
                     gain = 1.0f;
                     envAvg = 0.0f;
                     hang = 0;
+                    sqLevel = sample;
                 }
 
                 if (SquelchEnabled)
                 {
-                    // В FM — уровень I/Q, в остальных модах — звук до АРУ
-                    float level = Mode == DemodMode.FM ? iqRms
-                                : AgcEnabled ? envAvg : sample;
+                    // В FM — уровень I/Q (уже нормирован), в остальных модах —
+                    // огибающая звука в dBFS. rawAudio умножен на BaseGain,
+                    // поэтому делим обратно: порог слайдера = реальные dBFS.
+                    float level = Mode == DemodMode.FM ? iqRms : sqLevel / BaseGain;
                     sample = ApplySquelch(level, sample);
                 }
 
@@ -399,8 +396,14 @@ namespace SDR_DEV_APP
 
             if (SquelchEnabled)
             {
+                // Уровень — по входу до нотча/NNR, чтобы обработка не
+                // сдвигала порог шумодава.
+                bool haveRawSq = rawAudio.Length >= audio.Length;
                 for (int k = 0; k < audio.Length; k++)
-                    audio[k] = ApplySquelch(audio[k], audio[k]);
+                {
+                    float level = haveRawSq ? rawAudio[k] : audio[k];
+                    audio[k] = ApplySquelch(level, audio[k]);
+                }
             }
 
             float vol = VolumePercent / 100.0f;
