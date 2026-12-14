@@ -8,12 +8,16 @@ namespace SdrWpf
     {
         public Func<string, bool>? SendCommand { get; set; }
 
-        private static readonly char[] WordDelimiters =
-            { ' ', '\t', '\r', '\n', '[', ']', '>', ':', '(', ')', '{', '}', '=', '/', '\\', ';', ',' };
-
         public CatTerminalWindow()
         {
             InitializeComponent();
+
+            // F1/F2/F3/ESC работают и здесь, не требуя фокуса главного окна.
+            PreviewKeyDown += (_, e) =>
+            {
+                if (Owner is MainWindow mw && mw.HandleHotkey(e.Key))
+                    e.Handled = true;
+            };
 
             RestoreWindowBounds();
 
@@ -21,6 +25,9 @@ namespace SdrWpf
 
             var clear = new MenuItem { Header = Loc.Instance.Text("Clear") };
             clear.Click += (s, e) => TxtLog.Clear();
+
+            var selectAll = new MenuItem { Header = Loc.Instance.Text("SelectAll") };
+            selectAll.Click += (s, e) => TxtLog.SelectAll();
 
             var copy = new MenuItem { Header = Loc.Instance.Text("Copy") };
             copy.Click += (s, e) =>
@@ -31,6 +38,7 @@ namespace SdrWpf
 
             menu.Items.Add(clear);
             menu.Items.Add(new Separator());
+            menu.Items.Add(selectAll);
             menu.Items.Add(copy);
 
             menu.Opened += (s, e) => copy.IsEnabled = TxtLog.SelectionLength > 0;
@@ -49,48 +57,6 @@ namespace SdrWpf
         {
             TxtLog.AppendText(line + Environment.NewLine);
             TxtLog.ScrollToEnd();
-        }
-
-        // Выделение слова под курсором, как в WinForms; двойной клик еще и копирует
-        private void TxtLog_PreviewMouseLeftButtonDown(object sender, MouseButtonEventArgs e)
-        {
-            // клики по полосе прокрутки не перехватываем
-            if (IsScrollBarClick(e.OriginalSource as DependencyObject)) return;
-
-            SelectWordAtPoint(e.GetPosition(TxtLog));
-
-            if (e.ClickCount >= 2 && !string.IsNullOrEmpty(TxtLog.SelectedText))
-                Clipboard.SetText(TxtLog.SelectedText);
-
-            e.Handled = true;
-        }
-
-        private static bool IsScrollBarClick(DependencyObject? d)
-        {
-            while (d != null)
-            {
-                if (d is System.Windows.Controls.Primitives.ScrollBar) return true;
-                d = System.Windows.Media.VisualTreeHelper.GetParent(d);
-            }
-
-            return false;
-        }
-
-        private void SelectWordAtPoint(Point point)
-        {
-            string text = TxtLog.Text;
-            if (string.IsNullOrEmpty(text)) return;
-
-            int index = TxtLog.GetCharacterIndexFromPoint(point, snapToText: true);
-            if (index < 0 || index >= text.Length) return;
-
-            int start = index;
-            int end = index;
-
-            while (start > 0 && Array.IndexOf(WordDelimiters, text[start - 1]) < 0) start--;
-            while (end < text.Length && Array.IndexOf(WordDelimiters, text[end]) < 0) end++;
-
-            if (end > start) TxtLog.Select(start, end - start);
         }
 
         private void TxtCommand_KeyDown(object sender, KeyEventArgs e)

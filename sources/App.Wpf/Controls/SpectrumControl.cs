@@ -381,14 +381,14 @@ namespace SdrWpf.Controls
 
                     using var passFill = new SKPaint
                     {
-                        Color = new SKColor(0xFF, 0xD2, 0x3F, 28),
+                        Color = new SKColor(0xFF, 0xD2, 0x3F, 48),
                         Style = SKPaintStyle.Fill
                     };
                     canvas.DrawRect(SKRect.Create(x1, 0, x2 - x1, h), passFill);
 
                     using var passEdge = new SKPaint
                     {
-                        Color = new SKColor(0xFF, 0xD2, 0x3F, 150),
+                        Color = new SKColor(0xFF, 0xD2, 0x3F, 210),
                         StrokeWidth = 1,
                         IsAntialias = true
                     };
@@ -464,26 +464,28 @@ namespace SdrWpf.Controls
                 using var infoPaint = new SKPaint
                 {
                     Color = new SKColor(0xDE, 0xE4, 0xEF),
-                    TextSize = 10,
+                    TextSize = GraphFonts.InfoSize,
                     IsAntialias = true,
-                    Typeface = MonoTypeface
+                    Typeface = MonoTypeface,
+                    TextAlign = SKTextAlign.Right
                 };
 
                 string[] lines = _info.Split('\n');
-                float lineH = 13f;
+                float lineH = GraphFonts.LineHeight;
                 float maxW = 0;
 
                 foreach (string line in lines)
                     maxW = Math.Max(maxW, infoPaint.MeasureText(line));
 
-                float bx = w - maxW - 12;
+                // Прибито к правому краю: длина строк меняется, блок не дрожит
+                float right = w - 10f;
                 float by = 4;
 
                 using var shadowPaint = new SKPaint { Color = new SKColor(0, 0, 0, 180), IsAntialias = false };
-                canvas.DrawRect(new SKRect(bx - 4, by, bx + maxW + 4, by + lines.Length * lineH + 2), shadowPaint);
+                canvas.DrawRect(new SKRect(right - maxW - 4, by, right + 4, by + lines.Length * lineH + 2), shadowPaint);
 
                 for (int i = 0; i < lines.Length; i++)
-                    canvas.DrawText(lines[i], bx, by + 11 + i * lineH, infoPaint);
+                    canvas.DrawText(lines[i], right, by + 11 + i * lineH, infoPaint);
             }
 
             // ---- Инфо под курсором (Mouse Point Info) ----
@@ -505,12 +507,14 @@ namespace SdrWpf.Controls
                 {
                     double lf = (double)mx / w * (logMax - logMin) + logMin;
                     freq = Math.Pow(10.0, lf);
-                    idx = (int)Math.Round(freq / (fs / (n * 2.0)));
+                    idx = (int)Math.Round(freq / binHz);
                 }
                 else
                 {
-                    freq = (double)mx / w * fs / 2.0;
-                    idx = (int)Math.Round((double)mx / w * (n - 1));
+                    // Как при отрисовке: ось ограничена maxFreq (спан),
+                    // а не полным fs/2.
+                    freq = (double)mx / w * maxFreq;
+                    idx = (int)Math.Round(freq / binHz);
                 }
 
                 idx = Math.Clamp(idx, 0, n - 1);
@@ -535,15 +539,17 @@ namespace SdrWpf.Controls
                 }
 
                 string freqText = Math.Abs(freq) < 1000
-                    ? $"{freq:F0} Hz"
-                    : $"{freq / 1000.0:+0.0;-0.0;0} kHz";
+                    ? $"{freq,7:F0} Hz"
+                    : $"{freq / 1000.0,6:+0.0;-0.0;0} kHz";
 
-                string text = $"Freq: {freqText}   Level: {cursorDb:F1} dB (Sig. {level:F1} dB)";
+                // Поля фиксированной ширины — строка не меняет длину,
+                // подложка/текст не дрожат при изменении цифр
+                string text = $"Freq: {freqText}   Level: {cursorDb,6:F1} dB (Sig. {level,6:F1} dB)";
 
                 using var pointPaint = new SKPaint
                 {
                     Color = new SKColor(0xDE, 0xE4, 0xEF),
-                    TextSize = 10,
+                    TextSize = GraphFonts.InfoSize,
                     IsAntialias = true,
                     Typeface = MonoTypeface
                 };

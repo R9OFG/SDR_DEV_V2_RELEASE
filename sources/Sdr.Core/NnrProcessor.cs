@@ -1,14 +1,3 @@
-﻿/*
- *  NnrProcessor.cs
- *  
- *  Sdr.Core (SDR_DEV_WPF)
- *  Version: 2.0.0 beta
- *  Modified: 02-12-2026
- *  
- *  Autor: R9OFG.RU https://r9ofg.ru/
- *  
- */
-
 using System;
 using System.Numerics;
 using MathNet.Numerics.IntegralTransforms;
@@ -16,11 +5,13 @@ using MathNet.Numerics.IntegralTransforms;
 namespace SDR_DEV_APP
 {
     /// <summary>
-    /// NNR (Neural Noise Reduction, упрощенный speech mask):
-    /// STFT 512/256 с окном Ханна, медленная оценка шума/несущих,
-    /// винеровское подавление стационарного шума.
-    /// Речь (быстро меняющаяся) сохраняется, стационарный шум и несущие
-    /// подтягиваются вниз. Работает в реальном времени без аллокаций.
+    /// Спектральное подавление шума (NR): STFT 512/256 с окном Ханна,
+    /// VAD-оценка шума по бинам и decision-directed фильтр Винера
+    /// (Ephraim–Malah) с over-subtraction и сглаживанием маски по частоте.
+    ///
+    /// Это классический NR, не нейросеть. Речь (быстро меняющаяся) сохраняется,
+    /// стационарный шум давится существенно сильнее, чем в прежней версии.
+    /// Работает в реальном времени без аллокаций.
     /// </summary>
     public sealed class NnrProcessor
     {
@@ -33,6 +24,11 @@ namespace SDR_DEV_APP
         private readonly float[] _outAcc = new float[N];
         private readonly float[] _inHop = new float[Hop];
         private readonly float[] _noise = new float[Bins];
+        private readonly float[] _power = new float[Bins];
+        private readonly float[] _prevPower = new float[Bins];
+        private readonly float[] _prevGain = new float[Bins];
+        private readonly float[] _gain = new float[Bins];
+        private readonly float[] _gainSmooth = new float[Bins];
         private readonly Complex[] _fft = new Complex[N];
 
         // Кольцевой буфер готовых (нормализованных) отсчетов для выдачи
@@ -63,6 +59,11 @@ namespace SDR_DEV_APP
             Array.Clear(_outAcc);
             Array.Clear(_inHop);
             Array.Clear(_noise);
+            Array.Clear(_power);
+            Array.Clear(_prevPower);
+            Array.Clear(_prevGain);
+            Array.Clear(_gain);
+            Array.Clear(_gainSmooth);
             Array.Clear(_ready);
             _readyRead = 0;
             _readyCount = 0;
@@ -79,8 +80,6 @@ namespace SDR_DEV_APP
             if (audio.Length == 0) return;
 
             float s = Math.Clamp(strength, 0f, 1f);
-            float floorGain = 1f - 0.96f * s;        // 1.0 … 0.04
-            float gainExp = 1.0f + 2.2f * s;         // агрессивность винеровской маски
 
             for (int i = 0; i < audio.Length; i++)
             {
@@ -104,11 +103,11 @@ namespace SDR_DEV_APP
                 if (_hopPos < Hop) continue;
 
                 _hopPos = 0;
-                ProcessHop(floorGain, gainExp);
+                ProcessHop(s);
             }
         }
 
-        private void ProcessHop(float floorGain, float gainExp)
+        private void ProcessHop(float strength)
         {
             // Сдвигаем кадр на Hop и добавляем новый хоп
             Array.Copy(_frame, Hop, _frame, 0, N - Hop);
@@ -122,55 +121,114 @@ namespace SDR_DEV_APP
 
             bool firstFrame = !_noiseInit;
 
-            // Оценка шума и винеровская маска по положительным бинам
+            // 1. Спектр мощности и энергии кадра
+            float framePower = 0f;
+            float frameNoise = 0f;
+
             for (int k = 0; k < Bins; k++)
             {
                 double re = _fft[k].Real;
                 double im = _fft[k].Imaginary;
-                float power = (float)(re * re + im * im);
+                float p = (float)(re * re + im * im);
+                _power[k] = p;
+                framePower += p;
+                frameNoise += _noise[k];
+            }
 
-                float noise = _noise[k];
+            // 2. Простой VAD: кадр без речи, если энергии близка к шумовой
+            bool noiseOnly = firstFrame || framePower < 2.5f * frameNoise;
 
-                if (!_noiseInit)
+            // 3. Оценка шума по бинам.
+            //    В паузах подстраиваемся быстро, во время речи — вниз быстро,
+            //    вверх очень медленно (чтобы речь не «врастала» в шум).
+            for (int k = 0; k < Bins; k++)
+            {
+                float p = _power[k];
+                float n = _noise[k];
+
+                if (firstFrame)
                 {
-                    noise = power;
+                    n = p;
                 }
-                else if (power < noise)
+                else if (noiseOnly || p < n)
                 {
-                    // быстро вниз — отслеживаем минимум
-                    noise = 0.70f * noise + 0.30f * power;
+                    n = 0.90f * n + 0.10f * p;
                 }
                 else
                 {
-                    // медленно вверх — стационарный шум/несущая «врастают» в шум
-                    noise = 0.9995f * noise + 0.0005f * power;
+                    n = 0.9995f * n + 0.0005f * p;
                 }
 
-                if (noise < 1e-12f) noise = 1e-12f;
-                _noise[k] = noise;
+                if (n < 1e-12f) n = 1e-12f;
+                _noise[k] = n;
+            }
 
-                float snr = power / noise;
-                float wiener = snr / (snr + 1.0f);
-                float g = MathF.Pow(wiener, gainExp);
+            // 4. Decision-directed фильтр Винера с over-subtraction
+            const float alpha = 0.96f;
+            float oversub = 1.0f + 2.0f * strength;                 // 1 … 3
+            float floorGain = (float)Math.Pow(10.0, -2.0 * strength); // 0 … −40 дБ
+
+            for (int k = 0; k < Bins; k++)
+            {
+                float p = _power[k];
+                float n = _noise[k];
+
+                float pSub = p - oversub * n;
+                if (pSub < 0f) pSub = 0f;
+                float gammaSub = pSub / n;
+
+                float xiPrev = _prevGain[k] * _prevGain[k] * _prevPower[k] / n;
+                float xi = alpha * xiPrev + (1.0f - alpha) * gammaSub;
+                if (xi < 0f) xi = 0f;
+
+                _gain[k] = xi / (1.0f + xi);
+            }
+
+            // 5. Сглаживание маски по частоте — меньше «музыкального» шума
+            for (int k = 0; k < Bins; k++)
+            {
+                float g0 = _gain[k > 0 ? k - 1 : 0];
+                float g1 = _gain[k];
+                float g2 = _gain[k < Bins - 1 ? k + 1 : Bins - 1];
+                _gainSmooth[k] = 0.25f * g0 + 0.5f * g1 + 0.25f * g2;
+            }
+
+            for (int k = 0; k < Bins; k++)
+            {
+                float g = _gainSmooth[k];
+
+                if (k == 0) g = 1f;                 // постоянную составляющую не трогаем
                 if (g < floorGain) g = floorGain;
                 if (g > 1f) g = 1f;
 
-                // Первый кадр пропускаем как есть (шум еще не оценен)
-                if (firstFrame) g = 1f;
+                if (firstFrame) g = 1f;             // шум еще не оценен
 
-                // Постоянную составляющую не трогаем
-                if (k == 0) g = 1f;
+                _gain[k] = g;
+            }
+
+            // 6. Применяем маску и сопряженную симметрию
+            for (int k = 0; k < Bins; k++)
+            {
+                float g = _gain[k];
+                double re = _fft[k].Real;
+                double im = _fft[k].Imaginary;
 
                 _fft[k] = new Complex(re * g, im * g);
 
-                // Сопряженная симметрия для вещественного сигнала
                 if (k > 0 && k < N / 2)
                     _fft[N - k] = Complex.Conjugate(_fft[k]);
             }
 
             _noiseInit = true;
 
-            // Синтез: IFFT + окно + overlap-add
+            // 7. Запоминаем для decision-directed следующего кадра
+            for (int k = 0; k < Bins; k++)
+            {
+                _prevPower[k] = _power[k];
+                _prevGain[k] = _gain[k];
+            }
+
+            // 8. Синтез: IFFT + окно + overlap-add
             Fourier.Inverse(_fft, FourierOptions.Matlab);
 
             const float norm = 1.0f / 0.75f; // сумма Hann² при 50% перекрытии

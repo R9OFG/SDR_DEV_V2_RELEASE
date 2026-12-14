@@ -9,10 +9,10 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <AssemblyName>SDR_DEV_WPF</AssemblyName>
     <RootNamespace>SdrWpf</RootNamespace>
-    <Version>2.0.1-beta</Version>
-    <InformationalVersion>2.0.1 beta</InformationalVersion>
+    <Version>2.0.2-beta</Version>
+    <InformationalVersion>2.0.2 beta</InformationalVersion>
     <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
-    <ApplicationIcon>Assets\sound-wave.ico</ApplicationIcon>
+    <ApplicationIcon>sound-wave.ico</ApplicationIcon>
   </PropertyGroup>
 
   <ItemGroup>
@@ -24,15 +24,7 @@
     <EmbeddedResource Include="Fonts\DSEG7Classic-Bold.ttf" />
     <EmbeddedResource Include="Fonts\DSEG7Modern-Bold.ttf" />
     <EmbeddedResource Include="Fonts\Segment7.otf" />
-    <None Update="Fonts\*.ttf">
-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
-    </None>
-    <None Update="Fonts\*.otf">
-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
-    </None>
-    <None Update="Fonts\*.txt">
-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
-    </None>
+    <EmbeddedResource Include="Fonts\*.txt" />
   </ItemGroup>
 
   <!-- System.Windows.Forms нужен только для ColorDialog: убираем его implicit usings -->

@@ -18,6 +18,9 @@ namespace SdrWpf
     {
         public Func<uint, string, bool>? TuneRequested { get; set; }
 
+        /// <summary>Текущая настройка приемника: частота на дисплее (кГц) и мода.</summary>
+        public Func<(double FreqKhz, string Mode)>? CurrentState { get; set; }
+
         private sealed class MyFreqRow
         {
             public double FreqKhz { get; set; }
@@ -55,6 +58,12 @@ namespace SdrWpf
         private readonly ICollectionView _myView;
         private readonly ICollectionView _eibiView;
         private readonly DispatcherTimer _timer;
+        private readonly DispatcherTimer _liveTimer;
+
+        // Живое обновление полей «Свои частоты» без перезаписи ручного ввода.
+        private bool _liveInit;
+        private double _lastLiveKhz;
+        private string _lastLiveMode = "";
 
         private readonly string _myCsv;
         private readonly string _eiBiCsv;
@@ -65,6 +74,13 @@ namespace SdrWpf
         public FrequencyManagerWindow()
         {
             InitializeComponent();
+
+            // F1/F2/F3/ESC работают и здесь, не требуя фокуса главного окна.
+            PreviewKeyDown += (_, e) =>
+            {
+                if (Owner is MainWindow mw && mw.HandleHotkey(e.Key))
+                    e.Handled = true;
+            };
 
             _myCsv = Path.Combine(AppContext.BaseDirectory, "myfreq.csv");
             _eiBiCsv = Path.Combine(AppContext.BaseDirectory, "eibi.csv");
@@ -96,13 +112,81 @@ namespace SdrWpf
             _timer.Tick += (s, e) => UpdateOnAir();
             _timer.Start();
 
+            // Частота и мода на вкладке «Свои частоты» меняются на лету.
+            _liveTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(300) };
+            _liveTimer.Tick += (s, e) => LiveTick();
+            _liveTimer.Start();
+
             Loc.Instance.PropertyChanged += OnLocChanged;
             Closed += (s, e) =>
             {
                 SaveWindowBounds();
                 _timer.Stop();
+                _liveTimer.Stop();
                 Loc.Instance.PropertyChanged -= OnLocChanged;
             };
+        }
+
+        /// <summary>
+        /// Подставить в поля «Свои частоты» текущую настройку приемника:
+        /// частоту с дисплея и моду. Вызывается при открытии менеджера.
+        /// </summary>
+        public void PrefillFromReceiver()
+        {
+            if (CurrentState == null) return;
+
+            var (khz, mode) = CurrentState();
+            _lastLiveKhz = khz;
+            _lastLiveMode = mode;
+            _liveInit = true;
+
+            ApplyReceiverState(khz, mode, updateFreq: true, updateMode: true);
+        }
+
+        /// <summary>
+        /// Живое обновление: если настройка/мода приемника изменились —
+        /// подставляем их. Ручной ввод в поле не перебиваем.
+        /// </summary>
+        private void LiveTick()
+        {
+            if (CurrentState == null || !IsVisible) return;
+
+            var (khz, mode) = CurrentState();
+
+            bool freqChanged = !_liveInit || Math.Abs(khz - _lastLiveKhz) > 0.0005;
+            bool modeChanged = !_liveInit ||
+                !string.Equals(mode, _lastLiveMode, StringComparison.OrdinalIgnoreCase);
+
+            bool freqEditing = TxtMyFreq.IsKeyboardFocusWithin;
+            bool modeEditing = CmbMyMode.IsKeyboardFocusWithin || CmbMyMode.IsDropDownOpen;
+
+            bool doFreq = freqChanged && !freqEditing;
+            bool doMode = modeChanged && !modeEditing;
+
+            if (doFreq) _lastLiveKhz = khz;
+            if (doMode) _lastLiveMode = mode;
+
+            ApplyReceiverState(khz, mode, doFreq, doMode);
+            _liveInit = true;
+        }
+
+        private void ApplyReceiverState(double khz, string mode, bool updateFreq, bool updateMode)
+        {
+            if (updateFreq && khz >= 1000.0 && khz <= 29999.999)
+                TxtMyFreq.Text = khz.ToString("0.###", CultureInfo.InvariantCulture);
+
+            if (updateMode && !string.IsNullOrEmpty(mode))
+            {
+                for (int i = 0; i < CmbMyMode.Items.Count; i++)
+                {
+                    if (string.Equals(CmbMyMode.Items[i] as string, mode,
+                                      StringComparison.OrdinalIgnoreCase))
+                    {
+                        CmbMyMode.SelectedIndex = i;
+                        break;
+                    }
+                }
+            }
         }
 
         // Какая вкладка была открыта — в INI
@@ -346,6 +430,8 @@ namespace SdrWpf
 
             TxtMyFreq.Text = "";
             TxtMyComment.Text = "";
+            // Снова подставляем текущую частоту/моду — удобно добавлять подряд.
+            PrefillFromReceiver();
         }
 
         private void BtnDeleteMy_Click(object sender, RoutedEventArgs e)

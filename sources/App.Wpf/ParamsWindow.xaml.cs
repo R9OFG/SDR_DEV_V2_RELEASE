@@ -19,6 +19,13 @@ namespace SdrWpf
             InitializeComponent();
             RestoreFromIni();
             Closing += ParamsWindow_Closing;
+
+            // F1/F2/F3 работают и когда активно это окно: F2 закроет его.
+            PreviewKeyDown += (_, e) =>
+            {
+                if (Owner is MainWindow mw && mw.HandleHotkey(e.Key))
+                    e.Handled = true;
+            };
         }
 
         public StackPanel ContentHost => Host;

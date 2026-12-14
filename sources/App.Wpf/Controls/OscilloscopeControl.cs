@@ -419,7 +419,7 @@ namespace SdrWpf.Controls
             using var statPaint = new SKPaint
             {
                 IsAntialias = true,
-                TextSize = 10,
+                TextSize = GraphFonts.InfoSize,
                 Typeface = SKTypeface.FromFamilyName("Consolas") ?? SKTypeface.Default
             };
 
@@ -486,7 +486,7 @@ namespace SdrWpf.Controls
                 using var infoPaint = new SKPaint
                 {
                     IsAntialias = true,
-                    TextSize = 10,
+                    TextSize = GraphFonts.InfoSize,
                     Color = new SKColor(0xDE, 0xE4, 0xEF),
                     Typeface = SKTypeface.FromFamilyName("Consolas") ?? SKTypeface.Default
                 };
