@@ -1,3 +1,14 @@
+/*
+ * Skins.cs
+ *
+ * Author: R9OFG.RU
+ * https://r9ofg.ru
+ *
+ * Modified: 14-12-2026
+ *
+ * Цветовые схемы (скины) интерфейса.
+ */
+
 using System.Windows;
 using System.Windows.Media;
 

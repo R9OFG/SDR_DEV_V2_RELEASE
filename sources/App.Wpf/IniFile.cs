@@ -1,3 +1,14 @@
+/*
+ * IniFile.cs
+ *
+ * Author: R9OFG.RU
+ * https://r9ofg.ru
+ *
+ * Modified: 14-12-2026
+ *
+ * Чтение и запись INI-файла настроек.
+ */
+
 using System.Globalization;
 using System.IO;
 using System.Runtime.InteropServices;

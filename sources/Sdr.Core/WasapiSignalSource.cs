@@ -1,12 +1,12 @@
 ﻿/*
- *  WasapiSignalSource.cs
- *  
- *  SDR_DEV_APP
- *  Version: 1.0 beta
- *  Modified: 07-02-2026
- *  
- *  Autor: R9OFG.RU https://r9ofg.ru/  
- *  
+ * WasapiSignalSource.cs
+ *
+ * Author: R9OFG.RU
+ * https://r9ofg.ru
+ *
+ * Modified: 14-12-2026
+ *
+ * Источник I/Q через WASAPI (стерео: I — левый, Q — правый).
  */
 
 using NAudio.CoreAudioApi;

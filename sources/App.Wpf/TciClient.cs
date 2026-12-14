@@ -1,3 +1,14 @@
+/*
+ * TciClient.cs
+ *
+ * Author: R9OFG.RU
+ * https://r9ofg.ru
+ *
+ * Modified: 14-12-2026
+ *
+ * TCI-клиент: приём IQ-потока по WebSocket.
+ */
+
 using System;
 using System.Buffers.Binary;
 using System.IO;

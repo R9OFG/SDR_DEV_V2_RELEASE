@@ -1,3 +1,14 @@
+/*
+ * Loc.cs
+ *
+ * Author: R9OFG.RU
+ * https://r9ofg.ru
+ *
+ * Modified: 14-12-2026
+ *
+ * Локализация интерфейса (RUS/ENG).
+ */
+
 using System.ComponentModel;
 using System.Globalization;
 
@@ -66,6 +77,8 @@ namespace SdrWpf
                 "SMeterLabelsAbove" => ru ? "Цифры над шкалой" : "Labels above scale",
                 "SMeterHorizontal" => ru ? "Горизонтальная шкала" : "Horizontal scale",
                 "LargeGraphFont" => ru ? "Крупный шрифт" : "Large font",
+                "WfHistory" => ru ? "История водопада" : "Waterfall history",
+                "Sec" => ru ? "с" : "s",
                 "IqTitle" => "I / Q",
                 "Oscilloscope" => ru ? "ОСЦИЛЛОГРАФ" : "OSCILLOSCOPE",
                 "BottomPanel" => ru ? "ИНСТРУМЕНТЫ" : "TOOLS",
@@ -78,6 +91,7 @@ namespace SdrWpf
                 "AudioScope" => ru ? "ОСЦИЛЛОГРАММА АУДИО" : "AUDIO WAVEFORM",
                 "AudioSpan" => ru ? "Диапазон" : "Span",
                 "Hold" => ru ? "Удержание пиков" : "Peak hold",
+                "HoldColor" => ru ? "Цвет удержания пиков…" : "Peak hold color…",
                 "ScopeTime" => ru ? "Развертка" : "Time/div",
                 "ScopeSens" => ru ? "Усиление" : "Sensitivity",
                 "AutoScale" => ru ? "Автомасштаб" : "Auto scale",

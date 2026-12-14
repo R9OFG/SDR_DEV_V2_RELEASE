@@ -1,3 +1,14 @@
+/*
+ * SMeterControl.cs
+ *
+ * Author: R9OFG.RU
+ * https://r9ofg.ru
+ *
+ * Modified: 14-12-2026
+ *
+ * S-метр: шкала, зоны, риски уровня и пика.
+ */
+
 using SkiaSharp;
 using SkiaSharp.Views.Desktop;
 using SkiaSharp.Views.WPF;
@@ -189,7 +200,7 @@ namespace SdrWpf.Controls
 
         private void DrawHorizontal(SKCanvas canvas, int w, int h)
         {
-            float textSize = Math.Clamp(h * 0.24f, 9f, 11f);
+            float textSize = Math.Clamp(h * 0.27f, 9f, 12f);
             float x0 = 24f;
             float x1 = w - 24f;
             if (x1 - x0 < 60) return;
@@ -352,11 +363,11 @@ namespace SdrWpf.Controls
 
             float arcThickness = Math.Max(7f, h * 0.085f);
             float barR = r;
-            float textSize = Math.Clamp(h * 0.115f, 9f, 13f);
+            float textSize = Math.Clamp(h * 0.135f, 10f, 15f);
 
             // Режим «цифры сверху»: риски и цифры снаружи дуги (сверху).
             // Иначе риски внутри, цифры под рисками.
-            float topY = _labelsAbove ? Math.Max(h * 0.17f, 21.5f) : h * 0.17f;
+            float topY = _labelsAbove ? Math.Max(h * 0.17f, textSize + 10.2f) : h * 0.17f;
             float cy = topY + r;
 
             var arcRect = new SKRect(cx - barR, cy - barR, cx + barR, cy + barR);

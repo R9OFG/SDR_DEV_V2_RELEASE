@@ -1,3 +1,14 @@
+/*
+ * LevelMeter.cs
+ *
+ * Author: R9OFG.RU
+ * https://r9ofg.ru
+ *
+ * Modified: 14-12-2026
+ *
+ * Сегментированный индикатор уровня с удержанием пика.
+ */
+
 using System;
 using System.Windows;
 using System.Windows.Media;

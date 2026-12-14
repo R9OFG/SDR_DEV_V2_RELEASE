@@ -1,3 +1,14 @@
+/*
+ * OscilloscopeControl.cs
+ *
+ * Author: R9OFG.RU
+ * https://r9ofg.ru
+ *
+ * Modified: 14-12-2026
+ *
+ * Двухканальный осциллограф I/Q.
+ */
+
 using SkiaSharp;
 using SkiaSharp.Views.Desktop;
 using SkiaSharp.Views.WPF;
