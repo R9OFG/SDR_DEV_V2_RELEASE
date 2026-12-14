@@ -1,3 +1,14 @@
+/*
+ * MainWindow.xaml.cs
+ *
+ * Author: R9OFG.RU
+ * https://r9ofg.ru
+ *
+ * Modified: 14-12-2026
+ *
+ * Главное окно: спектры, водопад, аудио, CAT/TCI и настройки.
+ */
+
 using System.Buffers;
 using System.Diagnostics;
 using System.Globalization;
@@ -49,6 +60,7 @@ namespace SdrWpf
         private int _audioWritePos;
         private int _audioFftSize = AudioFftDefault;
         private double _audioSpanKhz = 8.0;
+        private double _wfHistorySec = 10.0;   // глубина истории водопада, с
         private float _audioRef = -80f, _audioRange = 80f;
         private bool _audioFill = true;
         private bool _audioHoldEnabled;
@@ -281,6 +293,7 @@ namespace SdrWpf
         // Цвета как в WinForms-версии (ChangedParams) — меняются по двойному клику
         private SKColor _spectrumColor = new SKColor(0x20, 0xB2, 0xAA); // LightSeaGreen
         private SKColor _audioSpectrumColor = new SKColor(0x20, 0xB2, 0xAA);
+        private SKColor _audioHoldColor = new SKColor(0xFF, 0xB0, 0x40);
         private SKColor _audioScopeColor = new SKColor(0x00, 0xE5, 0xFF);
         private SKColor _iColor = new SKColor(0x00, 0xFF, 0x00);        // Lime
         private SKColor _qColor = new SKColor(0x00, 0xFF, 0x00);        // Lime
@@ -380,7 +393,7 @@ namespace SdrWpf
             SpectrumQ.MouseLeftButtonDown += SpectrumQ_DoubleClick;
 
             // Все слайдеры: колесо ±1, клик по дорожке ±10 (полоса — ±100)
-            foreach (var slider in new[] { SldBw, SldVolume, SldSquelch, SldWfRef, SldWfRange, SldSpecRef, SldSpecRange, SldIqRef, SldIqRange, SldAudioSpan, SldAudioRef, SldAudioRange, SldAudioScopeTime, SldAudioScopeSens, SldScopeTime, SldScopeSens, SldTrigLevel, SldAgcAttack, SldAgcDecay, SldNnr })
+            foreach (var slider in new[] { SldBw, SldVolume, SldSquelch, SldWfRef, SldWfRange, SldSpecRef, SldSpecRange, SldIqRef, SldIqRange, SldAudioSpan, SldAudioRef, SldAudioRange, SldAudioScopeTime, SldAudioScopeSens, SldWfHistory, SldScopeTime, SldScopeSens, SldTrigLevel, SldAgcAttack, SldAgcDecay, SldNnr })
             {
                 slider.PreviewMouseWheel += Slider_PreviewMouseWheel;
                 slider.PreviewMouseLeftButtonDown += Slider_PreviewMouseLeftButtonDown;
@@ -1378,27 +1391,25 @@ namespace SdrWpf
             }
 
             float[] spectrum = DSP.ComputeRealSpectrum(_audioFft.AsSpan(0, fft), fft);
-            float[] view;
 
+            // Удержание пиков — отдельный график поверх живого спектра.
+            // Живой спектр не подменяется, поэтому видны оба графика.
             if (_audioHoldEnabled)
             {
                 for (int i = 0; i < _audioHold.Length && i < spectrum.Length; i++)
                 {
                     if (spectrum[i] > _audioHold[i]) _audioHold[i] = spectrum[i];
                 }
-                view = _audioHold;
-            }
-            else
-            {
-                view = spectrum;
             }
 
             AudioScope.SampleRate = fs;
 
             AudioSpectrum.SetFrequencySpan(_audioSpanKhz * 1000.0);
-            AudioSpectrum.SetData(view, fs, _audioRef, _audioRange);
+            AudioSpectrum.SetData(spectrum, fs, _audioRef, _audioRange);
+            AudioSpectrum.SetHold(_audioHoldEnabled ? _audioHold : null, _audioHoldEnabled);
 
-            var (peak, peakFreq, _) = DSP.AnalyzeRealSpectrum(view, fs);
+            var (peak, peakFreq, _) = DSP.AnalyzeRealSpectrum(
+                _audioHoldEnabled ? _audioHold : spectrum, fs);
             string src = _txState
                 ? (_micBridge != null ? "TX MIC"
                     : (_txUac ? "TX PC" : _txTone ? "TX TONE" : "TX"))
@@ -1460,7 +1471,8 @@ namespace SdrWpf
 
         private static double AudioTimePerDivMs(double slider)
         {
-            return 0.1 * Math.Pow(200.0, Math.Clamp(slider, 0, 100) / 100.0);
+            // 0.1 мс/дел … 100 мс/дел (10 делений = до 1 с)
+            return 0.1 * Math.Pow(1000.0, Math.Clamp(slider, 0, 100) / 100.0);
         }
 
         private static double AudioSensitivity(double slider)
@@ -1487,6 +1499,7 @@ namespace SdrWpf
                 ChkAudioScopeAuto.IsChecked = _audioScopeAuto;
                 SldAudioScopeTime.Value = _audioScopeTime;
                 SldAudioScopeSens.Value = _audioScopeSens;
+                SldWfHistory.Value = (_wfHistorySec - 5.0) / 0.55;
 
                 AudioSpectrum.FillEnabled = _audioFill;
                 AudioSpectrum.SetFrequencySpan(_audioSpanKhz * 1000.0);
@@ -1494,7 +1507,9 @@ namespace SdrWpf
                 AudioScope.TimePerDivMs = AudioTimePerDivMs(_audioScopeTime);
                 AudioScope.Sensitivity = AudioSensitivity(_audioScopeSens);
                 SldAudioScopeSens.IsEnabled = !_audioScopeAuto;
+                Waterfall.HistorySeconds = _wfHistorySec;
                 if (_audioHoldEnabled) ResetAudioHold();
+                AudioSpectrum.SetHold(_audioHoldEnabled ? _audioHold : null, _audioHoldEnabled);
             }
             finally
             {
@@ -1520,6 +1535,20 @@ namespace SdrWpf
 
             double s = AudioSensitivity(_audioScopeSens);
             LblAudioScopeSens.Text = $"{Loc.Instance.Text("ScopeSens")}: x{s:F1}";
+
+            if (LblWfHistory != null)
+                LblWfHistory.Text = $"{Loc.Instance.Text("WfHistory")}: {_wfHistorySec:F0} {Loc.Instance.Text("Sec")}";
+        }
+
+        private void SldWfHistory_Changed(object sender, RoutedPropertyChangedEventArgs<double> e)
+        {
+            if (_audioInit) return;
+
+            // 0…100 → 5…60 с истории
+            _wfHistorySec = Math.Clamp(5.0 + e.NewValue * 0.55, 5.0, 60.0);
+            Waterfall.HistorySeconds = _wfHistorySec;
+            IniFile.Set("Display", "WfHistorySec", _wfHistorySec);
+            UpdateAudioLabels();
         }
 
         private void SldAudioSpan_Changed(object sender, RoutedPropertyChangedEventArgs<double> e)
@@ -1572,6 +1601,7 @@ namespace SdrWpf
             if (_audioInit) return;
             _audioHoldEnabled = ChkAudioHold.IsChecked == true;
             if (_audioHoldEnabled) ResetAudioHold();
+            AudioSpectrum.SetHold(_audioHoldEnabled ? _audioHold : null, _audioHoldEnabled);
             IniFile.Set("UI", "AudioHold", _audioHoldEnabled ? 1 : 0);
         }
 
@@ -1975,6 +2005,7 @@ namespace SdrWpf
             SpectrumI.SetStyle(_iColor, centerZero: false, logAxis: true);
             SpectrumQ.SetStyle(_qColor, centerZero: false, logAxis: true);
             AudioSpectrum.SetStyle(_audioSpectrumColor, centerZero: false);
+            AudioSpectrum.HoldColor = _audioHoldColor;
             AudioScope.WaveColor = _audioScopeColor;
 
             // Фоны графиков (кроме водопада)
@@ -2020,6 +2051,8 @@ namespace SdrWpf
                 IniFile.Get("Spectrum", "FullSpectrumColor", "")), _spectrumColor);
             _audioSpectrumColor = ParseSkColor(IniFile.Get("Spectrum", SkinKey("AudioSpectrumColor"),
                 IniFile.Get("Spectrum", "AudioSpectrumColor", "")), _audioSpectrumColor);
+            _audioHoldColor = ParseSkColor(IniFile.Get("Spectrum", SkinKey("AudioHoldColor"),
+                IniFile.Get("Spectrum", "AudioHoldColor", "")), _audioHoldColor);
             _audioScopeColor = ParseSkColor(IniFile.Get("Spectrum", SkinKey("AudioScopeColor"),
                 IniFile.Get("Spectrum", "AudioScopeColor", "")), _audioScopeColor);
             _iColor = ParseSkColor(IniFile.Get("Spectrum", SkinKey("IChannelColor"),
@@ -2067,6 +2100,7 @@ namespace SdrWpf
         {
             IniFile.Set("Spectrum", SkinKey("FullSpectrumColor"), ColorToIni(_spectrumColor));
             IniFile.Set("Spectrum", SkinKey("AudioSpectrumColor"), ColorToIni(_audioSpectrumColor));
+            IniFile.Set("Spectrum", SkinKey("AudioHoldColor"), ColorToIni(_audioHoldColor));
             IniFile.Set("Spectrum", SkinKey("AudioScopeColor"), ColorToIni(_audioScopeColor));
             IniFile.Set("Spectrum", SkinKey("IChannelColor"), ColorToIni(_iColor));
             IniFile.Set("Spectrum", SkinKey("QChannelColor"), ColorToIni(_qColor));
@@ -2253,16 +2287,8 @@ namespace SdrWpf
                 SpectrumQ.BackgroundColor = c;
             });
 
-            AudioSpectrum.ContextMenu = MakeGraphMenu("AudioSpectrumColor", () => _audioSpectrumColor, c =>
-            {
-                _audioSpectrumColor = c;
-                AudioSpectrum.SetStyle(c, centerZero: false);
-            },
-            "AudioSpectrumBackColor", () => _audioSpectrumBackColor, c =>
-            {
-                _audioSpectrumBackColor = c;
-                AudioSpectrum.BackgroundColor = c;
-            });
+            // Аудио-спектр: цвет живого графика, цвет удержания пиков, фон
+            AudioSpectrum.ContextMenu = MakeAudioSpectrumMenu();
 
             AudioScope.ContextMenu = MakeGraphMenu("AudioScopeColor", () => _audioScopeColor, c =>
             {
@@ -2283,6 +2309,53 @@ namespace SdrWpf
 
             // S-метр: фон, цвета зон и риска пика
             if (SMeter != null) SMeter.ContextMenu = MakeSMeterMenu();
+        }
+
+        // Меню аудио-спектра: цвет живого графика, цвет удержания пиков, фон
+        private ContextMenu MakeAudioSpectrumMenu()
+        {
+            var menu = new ContextMenu();
+
+            var lineItem = ColorMenuItem(Loc.Instance.Text("GraphColor"), _audioSpectrumColor,
+                (s, e) => PickColor("Spectrum", SkinKey("AudioSpectrumColor"), _audioSpectrumColor, c =>
+                {
+                    _audioSpectrumColor = c;
+                    AudioSpectrum.SetStyle(c, centerZero: false);
+                }));
+
+            var holdItem = ColorMenuItem(Loc.Instance.Text("HoldColor"), _audioHoldColor,
+                (s, e) => PickColor("Spectrum", SkinKey("AudioHoldColor"), _audioHoldColor, c =>
+                {
+                    _audioHoldColor = c;
+                    AudioSpectrum.HoldColor = c;
+                }));
+
+            var backItem = ColorMenuItem(Loc.Instance.Text("BackColor"), _audioSpectrumBackColor,
+                (s, e) => PickColor("Spectrum", SkinKey("AudioSpectrumBackColor"), _audioSpectrumBackColor, c =>
+                {
+                    _audioSpectrumBackColor = c;
+                    AudioSpectrum.BackgroundColor = c;
+                }));
+
+            menu.Items.Add(lineItem);
+            menu.Items.Add(holdItem);
+            menu.Items.Add(backItem);
+            menu.Items.Add(new Separator());
+
+            var pointItem = MakePointInfoItem();
+            var largeItem = MakeLargeFontItem();
+            menu.Items.Add(pointItem);
+            menu.Items.Add(largeItem);
+
+            menu.Opened += (s, e) =>
+            {
+                UpdateColorSwatch(lineItem, _audioSpectrumColor);
+                UpdateColorSwatch(holdItem, _audioHoldColor);
+                UpdateColorSwatch(backItem, _audioSpectrumBackColor);
+                largeItem.IsChecked = GraphFonts.Large;
+            };
+
+            return menu;
         }
 
         // Меню S-метра: фон, цвет до S9, от S9/+10/+20/+30, риска пика
@@ -4145,6 +4218,9 @@ namespace SdrWpf
             bool none = _bottomView == BottomView.None;
 
             RowSplitBottom.Height = none ? new GridLength(0) : new GridLength(8);
+
+            // Минимальная высота графиков не должна мешать скрыть нижнюю панель
+            RowBottom.MinHeight = none ? 0 : 160;
             if (none) RowBottom.Height = new GridLength(0);
 
             SplitBottom.Visibility = none ? Visibility.Collapsed : Visibility.Visible;
@@ -6183,6 +6259,7 @@ namespace SdrWpf
             _audioScopeAuto = IniFile.GetInt("UI", "AudioScopeAuto", 1) != 0;
             _audioScopeTime = Math.Clamp(IniFile.GetDouble("UI", "AudioScopeTime", 30), 0, 100);
             _audioScopeSens = Math.Clamp(IniFile.GetDouble("UI", "AudioScopeSens", 50), 0, 100);
+            _wfHistorySec = Math.Clamp(IniFile.GetDouble("Display", "WfHistorySec", 10), 5, 60);
 
             int audioFft = IniFile.GetInt("UI", "AudioFft", 1024);
             _audioFftSize = audioFft is 512 or 1024 or 2048 or 4096 or 8192 or 16384 ? audioFft : 1024;

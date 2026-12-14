@@ -1,3 +1,14 @@
+/*
+ * SpectrumControl.cs
+ *
+ * Author: R9OFG.RU
+ * https://r9ofg.ru
+ *
+ * Modified: 14-12-2026
+ *
+ * Спектр на SkiaSharp: комплексный, аудио и удержание пиков.
+ */
+
 using SkiaSharp;
 using SkiaSharp.Views.Desktop;
 using SkiaSharp.Views.WPF;
@@ -29,6 +40,30 @@ namespace SdrWpf.Controls
 
         private int _lastPixelWidth;
         private int _lastPixelHeight;
+
+        // Удержание пиков — отдельный график (линейный аудио-спектр)
+        private float[]? _holdData;
+        private bool _showHold;
+        private SKColor _holdColor = new SKColor(0xFF, 0xB0, 0x40);
+
+        public SKColor HoldColor
+        {
+            get => _holdColor;
+            set
+            {
+                if (_holdColor == value) return;
+                _holdColor = value;
+                InvalidateVisual();
+            }
+        }
+
+        /// <summary>Отдельный график удержания пиков (null/off — не рисовать).</summary>
+        public void SetHold(float[]? data, bool show)
+        {
+            _holdData = data;
+            _showHold = show;
+            InvalidateVisual();
+        }
 
         private string _info = "";
         private bool _showDemodBand;
@@ -229,8 +264,20 @@ namespace SdrWpf.Controls
             double logMin = Math.Log10(LogFreqMin);
             double logMax = Math.Log10(Math.Max(LogFreqMin, fs / 2.0));
 
+            // Левый отступ линейного аудио-спектра: график начинается там, где
+            // стоит метка «0k», а не под подписями дБ.
+            float dataLeft = 0f;
+            if (!centerZero && !logAxis)
+            {
+                using var dbMeasure = new SKPaint { TextSize = 10, IsAntialias = true };
+                float dbW = dbMeasure.MeasureText($"{(int)(refDb - rangeDb)} dB");
+                dataLeft = 2f + dbW + 6f;
+                if (dataLeft > w * 0.45f) dataLeft = w * 0.45f;
+            }
+
             // ---- Спектр ----
             using var linePath = new SKPath();
+            bool started = false;
 
             for (int i = 0; i < n; i++)
             {
@@ -249,7 +296,8 @@ namespace SdrWpf.Controls
                 {
                     double freq = i * binHz;
                     if (freq > maxFreq) break;
-                    x = (float)(freq / maxFreq * w);
+
+                    x = dataLeft + (float)(freq / maxFreq * (w - dataLeft));
                 }
                 else
                 {
@@ -260,7 +308,7 @@ namespace SdrWpf.Controls
                 if (y < 0) y = 0;
                 if (y > h - 1) y = h - 1;
 
-                if (i == 0) linePath.MoveTo(x, y);
+                if (!started) { linePath.MoveTo(x, y); started = true; }
                 else linePath.LineTo(x, y);
             }
 
@@ -269,7 +317,7 @@ namespace SdrWpf.Controls
             {
                 using var fillPath = new SKPath(linePath);
                 fillPath.LineTo(w, h);
-                fillPath.LineTo(0, h);
+                fillPath.LineTo(dataLeft, h);
                 fillPath.Close();
 
                 using var shader = SKShader.CreateLinearGradient(
@@ -292,6 +340,41 @@ namespace SdrWpf.Controls
                 Style = SKPaintStyle.Stroke
             };
             canvas.DrawPath(linePath, linePaint);
+
+            // ---- Удержание пиков: отдельный график ----
+            if (_showHold && _holdData != null && !centerZero && !logAxis)
+            {
+                int hn = Math.Min(_holdData.Length, n);
+
+                using var holdPath = new SKPath();
+                bool holdStarted = false;
+
+                for (int i = 0; i < hn; i++)
+                {
+                    double freq = i * binHz;
+                    if (freq > maxFreq) break;
+
+                    float x = dataLeft + (float)(freq / maxFreq * (w - dataLeft));
+                    float y = h - (_holdData[i] - (refDb - rangeDb)) * yScale;
+                    if (y < 0) y = 0;
+                    if (y > h - 1) y = h - 1;
+
+                    if (!holdStarted) { holdPath.MoveTo(x, y); holdStarted = true; }
+                    else holdPath.LineTo(x, y);
+                }
+
+                if (holdStarted)
+                {
+                    using var holdPaint = new SKPaint
+                    {
+                        Color = _holdColor,
+                        StrokeWidth = 1.1f,
+                        IsAntialias = true,
+                        Style = SKPaintStyle.Stroke
+                    };
+                    canvas.DrawPath(holdPath, holdPaint);
+                }
+            }
 
             // ---- Сетка и подписи ----
             using var gridPaint = new SKPaint { Color = GridColor, StrokeWidth = 1, IsAntialias = false };
@@ -359,13 +442,19 @@ namespace SdrWpf.Controls
 
                 for (double f = 0; f <= maxFreq + 0.1; f += step)
                 {
-                    float x = (float)(f / maxFreq * w);
+                    float x = dataLeft + (float)(f / maxFreq * (w - dataLeft));
                     if (x < -1 || x > w + 1) continue;
 
                     canvas.DrawLine(x, 0, x, h, gridPaint);
 
                     string label = $"{f / 1000:F0}k";
-                    DrawTextOnBackdrop(canvas, label, x, h - 3, textPaint, centered: true);
+
+                    // «0k» — у левого края области графика (правее шкалы дБ)
+                    if (f < 0.5)
+                        DrawTextOnBackdrop(canvas, label, dataLeft, h - 3, textPaint,
+                                           centered: false);
+                    else
+                        DrawTextOnBackdrop(canvas, label, x, h - 3, textPaint, centered: true);
                 }
             }
 
@@ -376,8 +465,8 @@ namespace SdrWpf.Controls
                 double hi = Math.Clamp(_audioPassHi, 0, maxFreq);
                 if (hi > lo)
                 {
-                    float x1 = (float)(lo / maxFreq * w);
-                    float x2 = (float)(hi / maxFreq * w);
+                    float x1 = dataLeft + (float)(lo / maxFreq * (w - dataLeft));
+                    float x2 = dataLeft + (float)(hi / maxFreq * (w - dataLeft));
 
                     using var passFill = new SKPaint
                     {
@@ -511,9 +600,10 @@ namespace SdrWpf.Controls
                 }
                 else
                 {
-                    // Как при отрисовке: ось ограничена maxFreq (спан),
-                    // а не полным fs/2.
-                    freq = (double)mx / w * maxFreq;
+                    // Как при отрисовке: область графика начинается от dataLeft
+                    double span = Math.Max(1.0, w - dataLeft);
+                    freq = (mx - dataLeft) / span * maxFreq;
+                    if (freq < 0) freq = 0;
                     idx = (int)Math.Round(freq / binHz);
                 }
 

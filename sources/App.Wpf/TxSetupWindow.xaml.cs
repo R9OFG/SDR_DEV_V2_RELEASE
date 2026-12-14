@@ -1,3 +1,14 @@
+/*
+ * TxSetupWindow.xaml.cs
+ *
+ * Author: R9OFG.RU
+ * https://r9ofg.ru
+ *
+ * Modified: 14-12-2026
+ *
+ * Окно настройки передачи: мощность, полоса и контроль TX.
+ */
+
 using System;
 using System.Collections.Generic;
 using System.ComponentModel;

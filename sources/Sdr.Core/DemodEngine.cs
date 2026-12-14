@@ -1,3 +1,14 @@
+/*
+ * DemodEngine.cs
+ *
+ * Author: R9OFG.RU
+ * https://r9ofg.ru
+ *
+ * Modified: 14-12-2026
+ *
+ * Тракт приёма: коррекции I/Q, демодуляция, АРУ, громкость.
+ */
+
 using System;
 
 namespace SDR_DEV_APP

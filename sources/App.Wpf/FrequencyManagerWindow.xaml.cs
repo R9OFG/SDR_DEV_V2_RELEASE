@@ -1,3 +1,14 @@
+/*
+ * FrequencyManagerWindow.xaml.cs
+ *
+ * Author: R9OFG.RU
+ * https://r9ofg.ru
+ *
+ * Modified: 14-12-2026
+ *
+ * Менеджер частот: списки, импорт myfreq.csv и EiBi.
+ */
+
 using System.Collections.ObjectModel;
 using System.ComponentModel;
 using System.Globalization;

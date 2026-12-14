@@ -1,3 +1,14 @@
+/*
+ * MicLevelMonitor.cs
+ *
+ * Author: R9OFG.RU
+ * https://r9ofg.ru
+ *
+ * Modified: 14-12-2026
+ *
+ * Индикатор уровня микрофона без передачи.
+ */
+
 using System;
 using NAudio.CoreAudioApi;
 using NAudio.Wave;

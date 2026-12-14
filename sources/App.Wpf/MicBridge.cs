@@ -1,3 +1,14 @@
+/*
+ * MicBridge.cs
+ *
+ * Author: R9OFG.RU
+ * https://r9ofg.ru
+ *
+ * Modified: 14-12-2026
+ *
+ * Мостик «микрофон ПК → SDR» для TX.
+ */
+
 using System;
 using NAudio.CoreAudioApi;
 using NAudio.Wave;

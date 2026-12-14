@@ -1,3 +1,14 @@
+/*
+ * GraphFonts.cs
+ *
+ * Author: R9OFG.RU
+ * https://r9ofg.ru
+ *
+ * Modified: 14-12-2026
+ *
+ * Размеры шрифтов графиков.
+ */
+
 namespace SdrWpf
 {
     /// <summary>

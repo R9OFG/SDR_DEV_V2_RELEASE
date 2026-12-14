@@ -1,3 +1,14 @@
+/*
+ * TciServer.cs
+ *
+ * Author: R9OFG.RU
+ * https://r9ofg.ru
+ *
+ * Modified: 14-12-2026
+ *
+ * TCI-сервер (WebSocket): управление частотой и модой.
+ */
+
 using System;
 using System.Collections.Generic;
 using System.Net;

@@ -1,4 +1,16 @@
+/*
+ * WaterfallControl.cs
+ *
+ * Author: R9OFG.RU
+ * https://r9ofg.ru
+ *
+ * Modified: 14-12-2026
+ *
+ * Водопад (спектрограмма) на SkiaSharp.
+ */
+
 using System.Runtime.InteropServices;
+using System.Windows.Threading;
 using SkiaSharp;
 using SkiaSharp.Views.Desktop;
 using SkiaSharp.Views.WPF;
@@ -12,15 +24,18 @@ namespace SdrWpf.Controls
     public class WaterfallControl : SKElement
     {
         private const int Cols = 1024;
-        private const int Rows = 320;
         private const int RowBytes = Cols * 4;
 
-        private readonly byte[] _pixels = new byte[Cols * Rows * 4];
+        // Число строк истории подстраивается под высоту контрола:
+        // 1 строка = 1 пиксель, без масштабирования и «мерцания».
+        private int _rows = 320;
+
+        private byte[] _pixels = new byte[Cols * 320 * 4];
         private readonly SKColor[] _palette = BuildPalette();
         private readonly object _sync = new();
 
-        private readonly SKBitmap _bitmap;
-        private readonly IntPtr _bitmapPtr;
+        private SKBitmap _bitmap;
+        private IntPtr _bitmapPtr;
 
         private static readonly SKColor BgColor = new SKColor(0x0B, 0x0D, 0x12);
 
@@ -38,6 +53,22 @@ namespace SdrWpf.Controls
         private int _lastPixelWidth;
         private int _lastPixelHeight;
 
+        // История и скорость: строки добавляются раз в HistorySeconds/_rows,
+        // накопленные кадры усредняются.
+        private double _historySeconds = 10.0;
+        private double[] _acc = Array.Empty<double>();
+        private int _accCount;
+        private long _lastRowTicks;
+
+        // Плавная субпиксельная прокрутка: перерисовка между строками
+        private readonly DispatcherTimer _animTimer;
+
+        public double HistorySeconds
+        {
+            get => _historySeconds;
+            set => _historySeconds = Math.Clamp(value, 2.0, 120.0);
+        }
+
         private static readonly SKTypeface MonoTypeface =
             SKTypeface.FromFamilyName("Consolas") ?? SKTypeface.Default;
 
@@ -54,13 +85,25 @@ namespace SdrWpf.Controls
 
         public WaterfallControl()
         {
-            _bitmap = new SKBitmap(new SKImageInfo(Cols, Rows, SKColorType.Bgra8888, SKAlphaType.Opaque));
+            _bitmap = new SKBitmap(new SKImageInfo(Cols, _rows, SKColorType.Bgra8888, SKAlphaType.Opaque));
             _bitmapPtr = _bitmap.GetPixels();
 
             PaintSurface += OnPaint;
             MouseMove += OnMouseMove;
             MouseLeave += OnMouseLeave;
             MouseLeftButtonDown += OnMouseDown;
+
+            // 30 кадров/с: между строками картинка едет плавно (доли пикселя)
+            _animTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(33) };
+            _animTimer.Tick += (_, __) =>
+            {
+                if (!IsVisible || _lastRowTicks == 0) return;
+
+                // Промежуточные кадры нужны только при медленной истории
+                double interval = _historySeconds * 1000.0 / Math.Max(1, _rows);
+                if (interval > 40.0) InvalidateVisual();
+            };
+            _animTimer.Start();
         }
 
         private void OnMouseMove(object sender, System.Windows.Input.MouseEventArgs e)
@@ -104,7 +147,13 @@ namespace SdrWpf.Controls
 
         public void Clear()
         {
-            lock (_sync) Array.Clear(_pixels, 0, _pixels.Length);
+            lock (_sync)
+            {
+                Array.Clear(_pixels, 0, _pixels.Length);
+                _accCount = 0;
+                _lastRowTicks = 0;
+                if (_acc.Length > 0) Array.Clear(_acc, 0, _acc.Length);
+            }
             InvalidateVisual();
         }
 
@@ -120,13 +169,26 @@ namespace SdrWpf.Controls
 
             lock (_sync)
             {
+                // Копим кадры; строка добавляется раз в HistorySeconds/_rows
+                if (_acc.Length < n) _acc = new double[n];
+                for (int i = 0; i < n; i++) _acc[i] += db[i];
+                _accCount++;
+
+                long now = Environment.TickCount64;
+                double intervalMs = _historySeconds * 1000.0 / Math.Max(1, _rows);
+
+                if (_lastRowTicks == 0) _lastRowTicks = now - (long)intervalMs;
+                if (now - _lastRowTicks < intervalMs) return;
+
+                double inv = _accCount > 0 ? 1.0 / _accCount : 1.0;
+
                 // Сдвиг истории
                 if (ScrollDown)
-                    Array.Copy(_pixels, RowBytes, _pixels, 0, (Rows - 1) * RowBytes);
+                    Array.Copy(_pixels, RowBytes, _pixels, 0, (_rows - 1) * RowBytes);
                 else
-                    Array.Copy(_pixels, 0, _pixels, RowBytes, (Rows - 1) * RowBytes);
+                    Array.Copy(_pixels, 0, _pixels, RowBytes, (_rows - 1) * RowBytes);
 
-                int off = ScrollDown ? (Rows - 1) * RowBytes : 0;
+                int off = ScrollDown ? (_rows - 1) * RowBytes : 0;
 
                 for (int x = 0; x < Cols; x++)
                 {
@@ -135,11 +197,14 @@ namespace SdrWpf.Controls
                     if (i1 <= i0) i1 = i0 + 1;
                     if (i1 > n) i1 = n;
 
-                    float max = float.MinValue;
+                    double max = double.MinValue;
                     for (int i = i0; i < i1; i++)
-                        if (db[i] > max) max = db[i];
+                    {
+                        double v = _acc[i] * inv;
+                        if (v > max) max = v;
+                    }
 
-                    float t = (max - minDb) / span;
+                    float t = (float)((max - minDb) / span);
                     if (t < 0f) t = 0f;
                     if (t > 1f) t = 1f;
 
@@ -150,6 +215,10 @@ namespace SdrWpf.Controls
                     _pixels[o + 2] = c.Red;
                     _pixels[o + 3] = 255;
                 }
+
+                _accCount = 0;
+                Array.Clear(_acc, 0, n);
+                _lastRowTicks = now;
             }
 
             InvalidateVisual();
@@ -160,12 +229,35 @@ namespace SdrWpf.Controls
             var canvas = e.Surface.Canvas;
             canvas.Clear(BgColor);
 
+            // +1 строка, чтобы при субпиксельном сдвиге низ был закрыт
+            int wantRows = Math.Clamp(e.Info.Height + 1, 17, 2049);
+            float dy;
+
             lock (_sync)
             {
+                // История под высоту контрола: 1 строка = 1 пиксель,
+                // без масштабирования (иначе на малой высоте — мерцание)
+                if (wantRows != _rows)
+                {
+                    _rows = wantRows;
+                    _pixels = new byte[Cols * _rows * 4];
+                    _bitmap.Dispose();
+                    _bitmap = new SKBitmap(new SKImageInfo(Cols, _rows, SKColorType.Bgra8888, SKAlphaType.Opaque));
+                    _bitmapPtr = _bitmap.GetPixels();
+                }
+
                 Marshal.Copy(_pixels, 0, _bitmapPtr, _pixels.Length);
+
+                // Доля до следующей строки (0…1) → сдвиг в пикселях
+                double interval = _historySeconds * 1000.0 / Math.Max(1, _rows);
+                double frac = _lastRowTicks == 0 || interval <= 0
+                    ? 0
+                    : (Environment.TickCount64 - _lastRowTicks) / interval;
+                dy = (float)Math.Clamp(frac, 0.0, 1.0);
             }
 
-            var dest = new SKRect(0, 0, e.Info.Width, e.Info.Height);
+            // Рисуем со сдвигом на доли пикселя (билинейно, 1:1 по вертикали)
+            var dest = new SKRect(0, -dy, e.Info.Width, wantRows - dy);
             using var paint = new SKPaint { IsAntialias = false, FilterQuality = SKFilterQuality.Low };
             canvas.DrawBitmap(_bitmap, dest, paint);
 

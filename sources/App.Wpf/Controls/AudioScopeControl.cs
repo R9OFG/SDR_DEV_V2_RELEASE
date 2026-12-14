@@ -1,3 +1,14 @@
+/*
+ * AudioScopeControl.cs
+ *
+ * Author: R9OFG.RU
+ * https://r9ofg.ru
+ *
+ * Modified: 14-12-2026
+ *
+ * Аудио-осциллограф демодулированного сигнала.
+ */
+
 using SkiaSharp;
 using SkiaSharp.Views.Desktop;
 using SkiaSharp.Views.WPF;
@@ -10,7 +21,7 @@ namespace SdrWpf.Controls
     /// </summary>
     public class AudioScopeControl : SKElement
     {
-        private const int BufferSize = 16384;
+        private const int BufferSize = 131072; // до ~1 с при 96 кГц / ~2,7 с при 48 кГц
 
         private readonly float[] _buf = new float[BufferSize];
         private readonly float[] _view = new float[BufferSize];
@@ -118,7 +129,7 @@ namespace SdrWpf.Controls
             get => _timePerDivMs;
             set
             {
-                double v = Math.Clamp(value, 0.05, 50.0);
+                double v = Math.Clamp(value, 0.05, 100.0);
                 if (Math.Abs(_timePerDivMs - v) < 0.0001) return;
                 _timePerDivMs = v;
                 InvalidateVisual();

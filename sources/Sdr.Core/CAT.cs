@@ -1,11 +1,12 @@
 ﻿/*
- *  CAT.cs
+ * CAT.cs
  *
- *  SDR_DEV_APP
- *  Version: 2.0 beta
- *  Modified: 26-11-2026
+ * Author: R9OFG.RU
+ * https://r9ofg.ru
  *
- *  Autor: R9OFG.RU https://r9ofg.ru/    
+ * Modified: 14-12-2026
+ *
+ * CAT-протокол трансивера (TS-2000/Kenwood).
  */
 
 using System.Globalization;

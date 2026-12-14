@@ -1,12 +1,12 @@
 ﻿/*
- *  WasapiAudioOutput.cs
- *  
- *  SDR_DEV_APP
- *  Version: 1.0 beta
- *  Modified: 04-02-2026
- *  
- *  Autor: R9OFG.RU https://r9ofg.ru/  
- *  
+ * WasapiAudioOutput.cs
+ *
+ * Author: R9OFG.RU
+ * https://r9ofg.ru
+ *
+ * Modified: 14-12-2026
+ *
+ * Вывод аудио через WASAPI.
  */
 
 using NAudio.CoreAudioApi;

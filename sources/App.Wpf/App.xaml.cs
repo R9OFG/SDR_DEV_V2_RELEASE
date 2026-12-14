@@ -1,3 +1,14 @@
+/*
+ * App.xaml.cs
+ *
+ * Author: R9OFG.RU
+ * https://r9ofg.ru
+ *
+ * Modified: 14-12-2026
+ *
+ * Точка входа приложения: инициализация и защита от повторного запуска.
+ */
+
 using System.IO;
 using System.Threading;
 using System.Windows;

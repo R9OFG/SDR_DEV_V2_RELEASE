@@ -1,3 +1,14 @@
+/*
+ * NnrProcessor.cs
+ *
+ * Author: R9OFG.RU
+ * https://r9ofg.ru
+ *
+ * Modified: 14-12-2026
+ *
+ * Спектральное шумоподавление (NR) в реальном времени.
+ */
+
 using System;
 using System.Numerics;
 using MathNet.Numerics.IntegralTransforms;
