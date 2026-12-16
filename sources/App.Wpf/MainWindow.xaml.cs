@@ -186,6 +186,7 @@ namespace SdrWpf
         private ParamsWindow? _paramsWindow;
         private TxSetupWindow? _txSetupWindow;
         private DateTime _lastFreqEdit = DateTime.MinValue;
+        private DateTime _lastFreeOffsetSync = DateTime.MinValue;
         private ulong? _pendingLo;
         private DateTime _pendingSince = DateTime.MinValue;
         private CAT? _cat;
@@ -3420,6 +3421,9 @@ namespace SdrWpf
         {
             if (!msg.StartsWith("@STAT ", StringComparison.Ordinal)) return;
 
+            int? statFtoff = null;
+            bool? statFt = null;
+
             foreach (var token in msg[6..].TrimEnd(';').Split(' ', StringSplitOptions.RemoveEmptyEntries))
             {
                 int eq = token.IndexOf('=');
@@ -3490,6 +3494,10 @@ namespace SdrWpf
                         break;
                     case "MODE":
                         SetDemodMode(value);
+                        break;
+                    case "FTOFF":
+                        if (int.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out int ftoff))
+                            statFtoff = ftoff;
                         break;
                     case "BAND":
                         // Список диапазонов синхронизируется по частоте (UpdateFrequencyDisplay)
@@ -3613,10 +3621,14 @@ namespace SdrWpf
                         break;
 
                     case "FT":
+                        statFt = value == "1";
                         SetCheckState(ChkFree, value);
                         break;
                 }
             }
+
+            if (statFt.HasValue)
+                ApplyDeviceFreeTune(statFt.Value, statFtoff ?? 0);
 
             // Сводка параметров МК — раз в принятый @STAT
             UpdateSdrParamFields();
@@ -6199,9 +6211,32 @@ namespace SdrWpf
         {
             if (_cat?.IsConnected != true) return;
 
+            // Своё смещение только что отправили — не перетираем его устаревшим @STAT.
+            _lastFreeOffsetSync = DateTime.Now;
+
             // Прошивка принимает смещение в пределах ±FREETUNE_EDGE_HZ (20 кГц).
             int offset = Math.Clamp((int)Math.Round(_demod.CenterHz), -20000, 20000);
             Cmd($"@SET FTOFF {offset}");
+        }
+
+        // Энкодер на плате в режиме FreeTune меняет смещение демодуляции
+        // (freetune_offset_hz), прошивка отдаёт его в @STAT как FTOFF/FT.
+        // Обновляем центр демодуляции и частоту на дисплее.
+        private void ApplyDeviceFreeTune(bool enabled, int offsetHz)
+        {
+            if (_txState) return;
+            if ((DateTime.Now - _lastFreeOffsetSync).TotalMilliseconds < 2000) return;
+
+            int center = enabled ? Math.Clamp(offsetHz, -20000, 20000) : 0;
+            if (Math.Abs(center - _demod.CenterHz) < 0.5f) return;
+
+            _demod.CenterHz = center;
+            ClearTuneShift();
+            UpdateShiftButtons();
+            UpdateDemodLabels();
+            UpdateDemodBand();
+            UpdateDemodInfo();
+            UpdateFrequencyDisplay();
         }
 
         private void SaveTuneShift()
