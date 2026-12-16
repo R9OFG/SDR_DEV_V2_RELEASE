@@ -16,7 +16,10 @@ using System.IO;
 using System.Net.Http;
 using System.Text;
 using System.Windows;
+using System.Windows.Controls;
 using System.Windows.Data;
+using System.Windows.Input;
+using System.Windows.Media;
 using System.Windows.Threading;
 
 namespace SdrWpf
@@ -445,7 +448,20 @@ namespace SdrWpf
             PrefillFromReceiver();
         }
 
-        private void BtnDeleteMy_Click(object sender, RoutedEventArgs e)
+        private void GridMy_PreviewMouseRightButtonDown(object sender, MouseButtonEventArgs e)
+        {
+            DependencyObject? d = e.OriginalSource as DependencyObject;
+            while (d != null && d is not DataGridRow)
+                d = VisualTreeHelper.GetParent(d);
+
+            if (d is DataGridRow row)
+            {
+                row.IsSelected = true;
+                GridMy.SelectedItem = row.Item;
+            }
+        }
+
+        private void GridMy_Delete_Click(object sender, RoutedEventArgs e)
         {
             if (GridMy.SelectedItem is not MyFreqRow row) return;
 
@@ -456,6 +472,25 @@ namespace SdrWpf
 
             _my.Remove(row);
             SaveMyFreq();
+        }
+
+        private void GridMy_MoveUp_Click(object sender, RoutedEventArgs e) => MoveMyRow(-1);
+
+        private void GridMy_MoveDown_Click(object sender, RoutedEventArgs e) => MoveMyRow(+1);
+
+        private void MoveMyRow(int delta)
+        {
+            if (GridMy.SelectedItem is not MyFreqRow row) return;
+
+            int index = _my.IndexOf(row);
+            int target = index + delta;
+            if (index < 0 || target < 0 || target >= _my.Count) return;
+
+            _my.Move(index, target);
+            SaveMyFreq();
+
+            GridMy.SelectedItem = row;
+            GridMy.ScrollIntoView(row);
         }
 
         private void TxtMySearch_TextChanged(object sender, System.Windows.Controls.TextChangedEventArgs e)
@@ -828,8 +863,6 @@ namespace SdrWpf
 
             return 0;
         }
-
-        private void BtnClose_Click(object sender, RoutedEventArgs e) => Close();
 
         private void ShowError(Exception ex)
         {

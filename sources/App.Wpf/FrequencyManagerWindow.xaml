@@ -67,11 +67,6 @@
     </Window.Resources>
 
     <Grid Margin="10">
-        <Grid.RowDefinitions>
-            <RowDefinition Height="*"/>
-            <RowDefinition Height="Auto"/>
-        </Grid.RowDefinitions>
-
         <TabControl x:Name="Tabs" SelectionChanged="Tabs_SelectionChanged">
 
             <!-- ===== Свои частоты ===== -->
@@ -132,7 +127,19 @@
                     </DockPanel>
 
                     <DataGrid x:Name="GridMy" Grid.Row="3" MouseDoubleClick="GridMy_MouseDoubleClick"
+                              PreviewMouseRightButtonDown="GridMy_PreviewMouseRightButtonDown"
                               AlternatingRowBackground="{DynamicResource RowAltBrush}">
+                        <DataGrid.ContextMenu>
+                            <ContextMenu>
+                                <MenuItem Header="{Binding [FmMoveUp], Source={x:Static loc:Loc.Instance}}"
+                                          Click="GridMy_MoveUp_Click"/>
+                                <MenuItem Header="{Binding [FmMoveDown], Source={x:Static loc:Loc.Instance}}"
+                                          Click="GridMy_MoveDown_Click"/>
+                                <Separator/>
+                                <MenuItem Header="{Binding [Delete], Source={x:Static loc:Loc.Instance}}"
+                                          Click="GridMy_Delete_Click"/>
+                            </ContextMenu>
+                        </DataGrid.ContextMenu>
                         <DataGrid.Columns>
                             <DataGridTextColumn x:Name="ColMyFreq" Width="110"
                                                 Binding="{Binding FreqKhz, StringFormat={}{0:0.###}}"/>
@@ -141,14 +148,9 @@
                         </DataGrid.Columns>
                     </DataGrid>
 
-                    <StackPanel Grid.Row="4" Orientation="Horizontal" Margin="0,8,0,0" VerticalAlignment="Center">
-                        <Button x:Name="BtnDeleteMy" Style="{StaticResource FlatButton}"
-                                Content="{Binding [Delete], Source={x:Static loc:Loc.Instance}}"
-                                Click="BtnDeleteMy_Click"/>
-                        <TextBlock x:Name="LblMyHint" Margin="12,0,0,0" VerticalAlignment="Center"
-                                   Foreground="{DynamicResource MutedBrush}"
-                                   Text="{Binding [FmHint], Source={x:Static loc:Loc.Instance}}"/>
-                    </StackPanel>
+                    <TextBlock x:Name="LblMyHint" Grid.Row="4" Margin="0,8,0,0"
+                               Foreground="{DynamicResource MutedBrush}"
+                               Text="{Binding [FmHint], Source={x:Static loc:Loc.Instance}}"/>
                 </Grid>
             </TabItem>
 
@@ -214,10 +216,5 @@
                 </Grid>
             </TabItem>
         </TabControl>
-
-        <Button Grid.Row="1" HorizontalAlignment="Right" Margin="0,8,0,0"
-                Style="{StaticResource FlatButton}"
-                Content="{Binding [Close], Source={x:Static loc:Loc.Instance}}"
-                Click="BtnClose_Click"/>
     </Grid>
 </Window>
