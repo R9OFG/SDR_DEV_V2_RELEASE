@@ -34,6 +34,9 @@ namespace SdrWpf.Controls
         private bool _showAudioPassband;
         private double _audioPassLo;
         private double _audioPassHi;
+        private bool _showCwPitchLine;
+        private double _cwPitchLineHz;
+        private SKColor _cwPitchLineColor = new SKColor(0xFF, 0xD2, 0x3F);
         private bool _centerZero = true;
         private bool _logAxis;
         private SKColor _lineColor = new SKColor(0x35, 0xD0, 0xA5);
@@ -68,14 +71,37 @@ namespace SdrWpf.Controls
         private string _info = "";
         private bool _showDemodBand;
         private bool _fillEnabled = true;
+        private float _smoothing; // 0…1, временное сглаживание комплексного спектра (VBW)
+        private float[]? _smoothData;
+        private bool _smoothInit;
 
         private bool _showPointInfo;
         private bool _hasMouse;
         private float _mouseX;
         private float _mouseY;
+        private float _plotLeft; // фактический левый отступ графика (пиксели)
         private double _demodCenterHz;
         private double _demodBandwidthHz = 2700;
+        private double _demodLowHz;
+        private double _demodCwPitchHz = 600;
         private int _demodType; // 0=LSB, 1=USB, 2=AM, 3=FM, 4=CW
+        private bool _showDemodBandEdges = true;
+
+        /// <summary>Показывать границы полосы демодуляции; иначе только линию якорной частоты 1px.</summary>
+        public bool ShowDemodBandEdges
+        {
+            get => _showDemodBandEdges;
+            set
+            {
+                if (_showDemodBandEdges == value) return;
+                _showDemodBandEdges = value;
+                InvalidateVisual();
+            }
+        }
+
+        // Перетаскивание краёв полосы пропускания аудио-спектра
+        private int _dragEdge; // 0 — нет, 1 — нижняя, 2 — верхняя
+        public event Action<double, double>? AudioPassbandDragged;
 
         private static readonly SKTypeface MonoTypeface =
             SKTypeface.FromFamilyName("Consolas", SKFontStyle.Bold)
@@ -102,6 +128,7 @@ namespace SdrWpf.Controls
             MouseWheel += OnWheel;
             MouseMove += OnMouseMove;
             MouseLeave += OnMouseLeave;
+            MouseLeftButtonUp += OnMouseUp;
         }
 
         /// <summary>Цвет фона графика.</summary>
@@ -127,6 +154,37 @@ namespace SdrWpf.Controls
             }
         }
 
+        // Попадание курсора на край полосы пропускания аудио-спектра:
+        // 0 — нет, 1 — нижний край, 2 — верхний край.
+        private int HitTestAudioPassbandEdge(float x)
+        {
+            if (!_showAudioPassband) return 0;
+
+            double fs;
+            bool centerZero, logAxis;
+            lock (_sync)
+            {
+                fs = _sampleRate;
+                centerZero = _centerZero;
+                logAxis = _logAxis;
+            }
+
+            if (centerZero || logAxis || _lastPixelWidth <= 0) return 0;
+
+            float dataLeft = _plotLeft > 0 ? _plotLeft : 0f;
+            double maxFreq = _maxFrequencyHz > 0 ? Math.Min(_maxFrequencyHz, fs / 2.0) : fs / 2.0;
+            float span = _lastPixelWidth - dataLeft;
+            if (maxFreq <= 1.0 || span <= 1f) return 0;
+
+            float x1 = dataLeft + (float)(_audioPassLo / maxFreq * span);
+            float x2 = dataLeft + (float)(_audioPassHi / maxFreq * span);
+            const float hit = 8f;
+
+            if (Math.Abs(x - x1) <= hit) return 1;
+            if (Math.Abs(x - x2) <= hit) return 2;
+            return 0;
+        }
+
         private void OnMouseMove(object sender, MouseEventArgs e)
         {
             if (_lastPixelWidth <= 0 || ActualWidth <= 0) return;
@@ -139,13 +197,68 @@ namespace SdrWpf.Controls
             _mouseY = (float)(p.Y * scaleY);
             _hasMouse = true;
 
+            int edge = _dragEdge != 0 ? _dragEdge : HitTestAudioPassbandEdge(_mouseX);
+            Cursor = edge != 0 ? Cursors.SizeWE : Cursors.Arrow;
+
+            if (_dragEdge != 0)
+            {
+                if (e.LeftButton != MouseButtonState.Pressed)
+                {
+                    _dragEdge = 0;
+                    ReleaseMouseCapture();
+                }
+                else
+                {
+                    double fs;
+                    bool centerZero, logAxis;
+                    lock (_sync)
+                    {
+                        fs = _sampleRate;
+                        centerZero = _centerZero;
+                        logAxis = _logAxis;
+                    }
+
+                    float dataLeft = _plotLeft > 0 ? _plotLeft : 0f;
+                    double maxFreq = _maxFrequencyHz > 0 ? Math.Min(_maxFrequencyHz, fs / 2.0) : fs / 2.0;
+                    if (!centerZero && !logAxis && _showAudioPassband && maxFreq > 1.0 &&
+                        _lastPixelWidth - dataLeft > 1f)
+                    {
+                        double x = _mouseX;
+                        double hz = (x - dataLeft) / (_lastPixelWidth - dataLeft) * maxFreq;
+                        if (_dragEdge == 1)
+                        {
+                            double lo = Math.Clamp(hz, 0.0, Math.Max(0.0, _audioPassHi - 50.0));
+                            _audioPassLo = lo;
+                        }
+                        else
+                        {
+                            double hi = Math.Clamp(hz, Math.Min(maxFreq, _audioPassLo + 50.0), maxFreq);
+                            _audioPassHi = hi;
+                        }
+                        AudioPassbandDragged?.Invoke(_audioPassLo, _audioPassHi);
+                        InvalidateVisual();
+                    }
+                    e.Handled = true;
+                    return;
+                }
+            }
+
             if (_showPointInfo) InvalidateVisual();
         }
 
         private void OnMouseLeave(object sender, MouseEventArgs e)
         {
             _hasMouse = false;
+            if (_dragEdge == 0) Cursor = Cursors.Arrow;
             if (_showPointInfo) InvalidateVisual();
+        }
+
+        private void OnMouseUp(object sender, MouseButtonEventArgs e)
+        {
+            if (_dragEdge == 0) return;
+            _dragEdge = 0;
+            ReleaseMouseCapture();
+            e.Handled = true;
         }
 
         public void SetData(float[] data, double sampleRate, float refDb, float rangeDb)
@@ -156,6 +269,34 @@ namespace SdrWpf.Controls
                 _sampleRate = sampleRate > 0 ? sampleRate : 48000;
                 _refDb = refDb;
                 _rangeDb = rangeDb > 1 ? rangeDb : 100;
+
+                // Временное сглаживание (видео-полоса): EMA по кадрам.
+                // Частотное разрешение не меняется — узкие несущие сохраняются.
+                if (_smoothing > 0.001f && data != null && data.Length > 1)
+                {
+                    int n = data.Length;
+                    if (_smoothData == null || _smoothData.Length != n)
+                    {
+                        _smoothData = new float[n];
+                        _smoothInit = false;
+                    }
+
+                    float a = 0.02f + 0.38f * (1f - _smoothing);
+                    if (!_smoothInit)
+                    {
+                        Array.Copy(data, _smoothData, n);
+                        _smoothInit = true;
+                    }
+                    else
+                    {
+                        for (int i = 0; i < n; i++)
+                            _smoothData[i] += (data[i] - _smoothData[i]) * a;
+                    }
+                }
+                else
+                {
+                    _smoothInit = false;
+                }
             }
             InvalidateVisual();
         }
@@ -183,6 +324,26 @@ namespace SdrWpf.Controls
             InvalidateVisual();
         }
 
+        /// <summary>Пунктирная линия CW-питча на аудио-спектре.</summary>
+        public void SetCwPitchLine(bool show, double pitchHz)
+        {
+            if (_showCwPitchLine == show && Math.Abs(_cwPitchLineHz - pitchHz) < 0.5) return;
+            _showCwPitchLine = show;
+            _cwPitchLineHz = pitchHz;
+            InvalidateVisual();
+        }
+
+        public SKColor CwPitchLineColor
+        {
+            get => _cwPitchLineColor;
+            set
+            {
+                if (_cwPitchLineColor == value) return;
+                _cwPitchLineColor = value;
+                InvalidateVisual();
+            }
+        }
+
         /// <summary>Текст в правом верхнем углу (например, пик/SNR/полоса).</summary>
         public void SetInfo(string text)
         {
@@ -204,14 +365,96 @@ namespace SdrWpf.Controls
             }
         }
 
+        /// <summary>Временное сглаживание спектра (0…1): EMA по кадрам,
+        /// не меняет разрешение по частоте и не расширяет узкие несущие.</summary>
+        public float Smoothing
+        {
+            get => _smoothing;
+            set
+            {
+                float v = Math.Clamp(value, 0f, 1f);
+                if (Math.Abs(_smoothing - v) < 0.001f) return;
+                _smoothing = v;
+                InvalidateVisual();
+            }
+        }
+
+        /// <summary>Фактический левый отступ области графика (пиксели поверхности).
+        /// Нужен водопаду, чтобы его центр совпадал с центром спектра.</summary>
+        public float PlotLeft => _plotLeft;
+
         /// <summary>Полоса демодуляции на комплексном спектре.</summary>
-        public void SetDemodBand(bool show, double centerHz, double bandwidthHz, int type)
+        public void SetDemodBand(bool show, double centerHz, double bandwidthHz, int type,
+                                 double lowHz = 0, double cwPitchHz = 600)
         {
             _showDemodBand = show;
             _demodCenterHz = centerHz;
             _demodBandwidthHz = bandwidthHz;
+            _demodLowHz = lowHz;
+            _demodCwPitchHz = cwPitchHz;
             _demodType = type;
             InvalidateVisual();
+        }
+
+        /// <summary>Точка (в координатах контрола) попадает в полосу демодуляции.</summary>
+        public bool IsPointInDemodBand(System.Windows.Point p)
+        {
+            if (!_showDemodBand || _lastPixelWidth <= 1 || _lastPixelHeight <= 1 ||
+                ActualWidth <= 0 || ActualHeight <= 0)
+                return false;
+
+            double fs;
+            bool centerZero;
+            lock (_sync)
+            {
+                fs = _sampleRate;
+                centerZero = _centerZero;
+            }
+            if (!centerZero) return false;
+
+            float x = (float)(p.X * _lastPixelWidth / ActualWidth);
+            float y = (float)(p.Y * _lastPixelHeight / ActualHeight);
+            if (x < 0 || x > _lastPixelWidth || y < 0 || y > _lastPixelHeight) return false;
+
+            float dataLeft = _plotLeft;
+            float w = _lastPixelWidth;
+            double left, right;
+            switch (_demodType)
+            {
+                case 2:
+                case 3:
+                    left = _demodCenterHz - _demodBandwidthHz / 2.0;
+                    right = _demodCenterHz + _demodBandwidthHz / 2.0;
+                    break;
+                case 4: // CW: полоса сдвинута от якоря на питч
+                    {
+                        double pitch = Math.Clamp(_demodCwPitchHz, 200.0, 1200.0);
+                        double width = Math.Clamp(_demodBandwidthHz, 200.0, 1000.0);
+                        double half = width / 2.0;
+                        left = _demodCenterHz + Math.Max(0.0, pitch - half);
+                        right = _demodCenterHz + pitch + half;
+                        break;
+                    }
+                case 1:
+                    left = _demodCenterHz + _demodLowHz;
+                    right = _demodCenterHz + _demodBandwidthHz;
+                    break;
+                case 0:
+                    left = _demodCenterHz - _demodBandwidthHz;
+                    right = _demodCenterHz - _demodLowHz;
+                    break;
+                default:
+                    left = _demodCenterHz - _demodBandwidthHz / 2.0;
+                    right = _demodCenterHz + _demodBandwidthHz / 2.0;
+                    break;
+            }
+
+            float xL = dataLeft + (float)(left / fs + 0.5) * (w - dataLeft);
+            float xR = dataLeft + (float)(right / fs + 0.5) * (w - dataLeft);
+            if (xL < dataLeft) xL = dataLeft;
+            if (xR > w) xR = w;
+
+            return xR > xL && x >= xL && x <= xR;
         }
 
         private void OnPaint(object? sender, SKPaintSurfaceEventArgs e)
@@ -252,6 +495,11 @@ namespace SdrWpf.Controls
             }
 
             int n = data.Length;
+
+            // Используем временно сглаженный массив (если включено).
+            if (_smoothing > 0.001f && _smoothData != null && _smoothData.Length == n)
+                data = _smoothData;
+
             float yScale = h / rangeDb;
 
             double halfFs = fs / 2.0;
@@ -264,16 +512,17 @@ namespace SdrWpf.Controls
             double logMin = Math.Log10(LogFreqMin);
             double logMax = Math.Log10(Math.Max(LogFreqMin, fs / 2.0));
 
-            // Левый отступ линейного аудио-спектра: график начинается там, где
-            // стоит метка «0k», а не под подписями дБ.
+            // Левый отступ линейного спектра (аудио и комплексного):
+            // график начинается правее шкалы дБ.
             float dataLeft = 0f;
-            if (!centerZero && !logAxis)
+            if (!logAxis)
             {
                 using var dbMeasure = new SKPaint { TextSize = 10, IsAntialias = true };
                 float dbW = dbMeasure.MeasureText($"{(int)(refDb - rangeDb)} dB");
                 dataLeft = 2f + dbW + 6f;
                 if (dataLeft > w * 0.45f) dataLeft = w * 0.45f;
             }
+            _plotLeft = dataLeft;
 
             // ---- Спектр ----
             using var linePath = new SKPath();
@@ -301,7 +550,7 @@ namespace SdrWpf.Controls
                 }
                 else
                 {
-                    x = (float)i / (n - 1) * w;
+                    x = dataLeft + (float)i / (n - 1) * (w - dataLeft);
                 }
 
                 float y = h - (data[i] - (refDb - rangeDb)) * yScale;
@@ -397,7 +646,10 @@ namespace SdrWpf.Controls
                 double start = Math.Floor(-centerHalfFs / step) * step;
                 for (double f = start; f <= centerHalfFs + 0.1; f += step)
                 {
-                    float x = (float)(f / fs * w + w / 2.0);
+                    // Крайние метки за пределами ±Fs/2 не показываем
+                    if (Math.Abs(f) > centerHalfFs + 0.1) continue;
+
+                    float x = dataLeft + (float)(f / fs + 0.5) * (w - dataLeft);
                     if (x < -1 || x > w + 1) continue;
 
                     canvas.DrawLine(x, 0, x, h, gridPaint);
@@ -486,6 +738,23 @@ namespace SdrWpf.Controls
                 }
             }
 
+            // ---- Пунктирная линия CW-питча на аудио-спектре ----
+            if (!centerZero && _showCwPitchLine && maxFreq > 0 &&
+                _cwPitchLineHz >= 0 && _cwPitchLineHz <= maxFreq)
+            {
+                float xp = dataLeft + (float)(_cwPitchLineHz / maxFreq * (w - dataLeft));
+                using var dash = SKPathEffect.CreateDash(new[] { 6f, 4f }, 0);
+                using var pitchPaint = new SKPaint
+                {
+                    Color = _cwPitchLineColor,
+                    StrokeWidth = 1f,
+                    IsAntialias = true,
+                    Style = SKPaintStyle.Stroke,
+                    PathEffect = dash,
+                };
+                canvas.DrawLine(xp, 0, xp, h, pitchPaint);
+            }
+
             // ---- Полоса демодуляции (только комплексный спектр, как в WinForms) ----
             if (centerZero && _showDemodBand)
             {
@@ -498,14 +767,22 @@ namespace SdrWpf.Controls
                         left = _demodCenterHz - _demodBandwidthHz / 2.0;
                         right = _demodCenterHz + _demodBandwidthHz / 2.0;
                         break;
+                    case 4: // CW: полоса сдвинута от якоря на питч
+                        {
+                            double pitch = Math.Clamp(_demodCwPitchHz, 200.0, 1200.0);
+                            double width = Math.Clamp(_demodBandwidthHz, 200.0, 1000.0);
+                            double half = width / 2.0;
+                            left = _demodCenterHz + Math.Max(0.0, pitch - half);
+                            right = _demodCenterHz + pitch + half;
+                            break;
+                        }
                     case 1: // USB
-                    case 4: // CW
-                        left = _demodCenterHz;
+                        left = _demodCenterHz + _demodLowHz;
                         right = _demodCenterHz + _demodBandwidthHz;
                         break;
                     case 0: // LSB
                         left = _demodCenterHz - _demodBandwidthHz;
-                        right = _demodCenterHz;
+                        right = _demodCenterHz - _demodLowHz;
                         break;
                     default:
                         left = _demodCenterHz - _demodBandwidthHz / 2.0;
@@ -513,13 +790,16 @@ namespace SdrWpf.Controls
                         break;
                 }
 
-                float xL = (float)(left / fs * w + w / 2.0);
-                float xR = (float)(right / fs * w + w / 2.0);
-                if (xL < 0) xL = 0;
+                float xL = dataLeft + (float)(left / fs + 0.5) * (w - dataLeft);
+                float xR = dataLeft + (float)(right / fs + 0.5) * (w - dataLeft);
+                if (xL < dataLeft) xL = dataLeft;
                 if (xR > w) xR = w;
+
+                float xC = dataLeft + (float)(_demodCenterHz / fs + 0.5) * (w - dataLeft);
 
                 if (xR > xL)
                 {
+                    // Полупрозрачный фон полосы (в обоих режимах).
                     using var bandPaint = new SKPaint
                     {
                         Color = new SKColor(0x32, 0xCD, 0x32, 40),
@@ -527,24 +807,41 @@ namespace SdrWpf.Controls
                     };
                     canvas.DrawRect(new SKRect(xL, 0, xR, h), bandPaint);
 
-                    using var borderPaint = new SKPaint
+                    if (_showDemodBandEdges)
                     {
-                        Color = new SKColor(0x32, 0xCD, 0x32),
-                        StrokeWidth = 1.5f,
-                        IsAntialias = true
-                    };
-                    canvas.DrawLine(xL, 0, xL, h, borderPaint);
-                    canvas.DrawLine(xR, 0, xR, h, borderPaint);
+                        using var borderPaint = new SKPaint
+                        {
+                            Color = new SKColor(0x32, 0xCD, 0x32),
+                            StrokeWidth = 1.5f,
+                            IsAntialias = true
+                        };
+                        canvas.DrawLine(xL, 0, xL, h, borderPaint);
+                        canvas.DrawLine(xR, 0, xR, h, borderPaint);
+                    }
                 }
 
-                float xC = (float)(_demodCenterHz / fs * w + w / 2.0);
-                using var centerPaint = new SKPaint
+                if (_showDemodBandEdges)
                 {
-                    Color = SKColors.Yellow,
-                    StrokeWidth = 2f,
-                    IsAntialias = true
-                };
-                canvas.DrawLine(xC, 0, xC, h, centerPaint);
+                    using var centerPaint = new SKPaint
+                    {
+                        Color = SKColors.Yellow,
+                        StrokeWidth = 2f,
+                        IsAntialias = true
+                    };
+                    canvas.DrawLine(xC, 0, xC, h, centerPaint);
+                }
+                else
+                {
+                    // Без границ: линия якорной частоты — ровно 1 пиксель, без сглаживания.
+                    float cx = MathF.Round(xC) + 0.5f;
+                    using var centerPaint = new SKPaint
+                    {
+                        Color = SKColors.Yellow,
+                        StrokeWidth = 1f,
+                        IsAntialias = false
+                    };
+                    canvas.DrawLine(cx, 0, cx, h, centerPaint);
+                }
             }
 
             // ---- Информация в правом верхнем углу (пик/SNR/полоса) ----
@@ -589,8 +886,10 @@ namespace SdrWpf.Controls
 
                 if (centerZero)
                 {
-                    freq = ((double)mx / w - 0.5) * fs;
-                    idx = (int)Math.Round((double)mx / w * (n - 1));
+                    double span = Math.Max(1.0, w - dataLeft);
+                    double pos = (mx - dataLeft) / span;
+                    freq = (pos - 0.5) * fs;
+                    idx = (int)Math.Round(pos * (n - 1));
                 }
                 else if (logAxis)
                 {
@@ -684,6 +983,26 @@ namespace SdrWpf.Controls
 
             double f;
 
+            float dataLeft = 0f;
+            if (!logAxis)
+            {
+                using var dbMeasure = new SKPaint { TextSize = 10, IsAntialias = true };
+                float dbW = dbMeasure.MeasureText($"{(int)(_refDb - _rangeDb)} dB");
+                dataLeft = 2f + dbW + 6f;
+                if (dataLeft > _lastPixelWidth * 0.45f) dataLeft = _lastPixelWidth * 0.45f;
+            }
+
+            // Перетаскивание краёв полосы аудио-спектра
+            int hitEdge = HitTestAudioPassbandEdge((float)x);
+            if (hitEdge != 0)
+            {
+                _dragEdge = hitEdge;
+                Cursor = Cursors.SizeWE;
+                CaptureMouse();
+                e.Handled = true;
+                return;
+            }
+
             if (!centerZero && logAxis)
             {
                 double logMin = Math.Log10(LogFreqMin);
@@ -694,11 +1013,18 @@ namespace SdrWpf.Controls
             }
             else if (centerZero)
             {
-                f = (x / _lastPixelWidth - 0.5) * fs;
+                double span = Math.Max(1.0, _lastPixelWidth - dataLeft);
+                f = ((x - dataLeft) / span - 0.5) * fs;
+                f = Math.Clamp(f, -fs / 2.0, fs / 2.0);
             }
             else
             {
-                f = x / _lastPixelWidth * (fs / 2.0);
+                double maxFreq = _maxFrequencyHz > 0
+                    ? Math.Min(_maxFrequencyHz, fs / 2.0)
+                    : fs / 2.0;
+                double span = Math.Max(1.0, _lastPixelWidth - dataLeft);
+                f = (x - dataLeft) / span * maxFreq;
+                if (f < 0) f = 0;
             }
 
             FrequencyPicked?.Invoke(f);

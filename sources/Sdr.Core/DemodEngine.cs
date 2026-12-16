@@ -24,6 +24,10 @@ namespace SDR_DEV_APP
         // ---- Настройки (меняются из UI) ----
         public DemodMode Mode { get; set; } = DemodMode.USB;
         public float BandwidthHz { get; set; } = 2700f;
+        /// <summary>Нижняя граница полосы (НЧ-срез), Гц (для SSB; 0 — без среза).</summary>
+        public float PassLowHz { get; set; } = 0f;
+        /// <summary>Тон CW (питч), Гц.</summary>
+        public float CwPitchHz { get; set; } = 600f;
         public float CenterHz { get; set; } = 0f;
         public bool AgcEnabled { get; set; } = true;
         public float AgcAttackMs { get; set; } = 10f;
@@ -267,18 +271,36 @@ namespace SDR_DEV_APP
             switch (Mode)
             {
                 case DemodMode.LSB:
-                    DSP.DemodulateSSB(iS, qS, fs, CenterHz, BandwidthHz, DemodulationType.LSB, aS, ref _demodPhase);
+                {
+                    float high = Math.Max(100f, BandwidthHz);
+                    float low = Math.Clamp(PassLowHz, 0f, Math.Max(0f, high - 50f));
+                    DSP.DemodulateSSB(iS, qS, fs, CenterHz, low, high, DemodulationType.LSB, aS, ref _demodPhase);
                     break;
+                }
 
                 case DemodMode.USB:
-                    DSP.DemodulateSSB(iS, qS, fs, CenterHz, BandwidthHz, DemodulationType.USB, aS, ref _demodPhase);
+                {
+                    float high = Math.Max(100f, BandwidthHz);
+                    float low = Math.Clamp(PassLowHz, 0f, Math.Max(0f, high - 50f));
+                    DSP.DemodulateSSB(iS, qS, fs, CenterHz, low, high, DemodulationType.USB, aS, ref _demodPhase);
                     break;
+                }
 
                 case DemodMode.CW:
-                    // CW: узкий SSB-фильтр, тон +600 Гц
-                    DSP.DemodulateSSB(iS, qS, fs, CenterHz + 600f,
-                        Math.Clamp(BandwidthHz, 200f, 1000f), DemodulationType.USB, aS, ref _demodPhase);
+                {
+                    // CW: питч сдвигает полосу относительно якорной частоты.
+                    // Микшируем на CenterHz (частота звука привязана к якорю),
+                    // фильтр пропускает полосу вокруг +pitch: RF-полоса
+                    // [CenterHz + pitch - half, CenterHz + pitch + half].
+                    float pitch = Math.Clamp(CwPitchHz, 200f, 1200f);
+                    float width = Math.Clamp(BandwidthHz, 200f, 1000f);
+                    float half = width * 0.5f;
+                    float lo = Math.Max(0f, pitch - half);
+                    float hi = pitch + half;
+                    DSP.DemodulateSSB(iS, qS, fs, CenterHz, lo, hi,
+                        DemodulationType.USB, aS, ref _demodPhase);
                     break;
+                }
 
                 case DemodMode.AM:
                     DSP.DemodulateAM(iS, qS, fs, CenterHz, BandwidthHz, aS, ref _demodPhase);

@@ -383,20 +383,22 @@ namespace SDR_DEV_APP
         private static int ssbIndex = 0;
 
         // Последние параметры фильтра
-        private static float cachedBw = -1f;
+        private static float cachedLow = -1f;
+        private static float cachedHigh = -1f;
         private static float cachedFs = -1f;
         private static DemodulationType cachedType;
 
         // Шаг интерполяции (0..1)
         private const float DEMOD_SSB_INTERP_STEP = 0.15f;
 
-        // Демодуляция SSB (USB / LSB)
+        // Демодуляция SSB (USB / LSB) с полосой [lowHz, highHz] в звуковых частотах
         public static void DemodulateSSB(
             ReadOnlySpan<float> iSamples,
             ReadOnlySpan<float> qSamples,
             float sampleRate,
             float centerFreqHz,
-            float bandwidthHz,
+            float lowHz,
+            float highHz,
             DemodulationType demodType,
             Span<float> audioOut,
             ref double phaseAccumulator)
@@ -425,7 +427,9 @@ namespace SDR_DEV_APP
             if (phaseAccumulator < 0) phaseAccumulator += 2.0 * Math.PI;
 
             // Кэширование и интерполяция FIR
-            EnsureSsbFIR(bandwidthHz, sampleRate, demodType);
+            float low = Math.Max(0f, Math.Min(lowHz, Math.Max(0f, highHz - 50f)));
+            float high = Math.Max(low + 50f, Math.Min(highHz, sampleRate * 0.49f));
+            EnsureSsbFIR(low, high, sampleRate, demodType);
 
             Span<float> fi = n <= 8192 ? stackalloc float[n] : new float[n];
             Span<float> fq = n <= 8192 ? stackalloc float[n] : new float[n];
@@ -439,7 +443,7 @@ namespace SDR_DEV_APP
         }
 
         // Инициализация FIR SSB и плавная интерполяция
-        private static void EnsureSsbFIR(float bw, float fs, DemodulationType type)
+        private static void EnsureSsbFIR(float low, float high, float fs, DemodulationType type)
         {
             int N = DEMOD_SSB_ORDER - 1;
             int len = N + 1;
@@ -447,15 +451,16 @@ namespace SDR_DEV_APP
 
             // Проверяем необходимость пересчета
             bool changed = ssbHrCurrent == null ||
-                           cachedBw != bw ||
+                           cachedLow != low ||
+                           cachedHigh != high ||
                            cachedFs != fs ||
                            cachedType != type;
 
             if (changed)
             {
                 // Создаем целевые коэффициенты
-                float f1 = (type == DemodulationType.USB) ? 0f : -bw;
-                float f2 = (type == DemodulationType.USB) ? bw : 0f;
+                float f1 = (type == DemodulationType.USB) ? low : -high;
+                float f2 = (type == DemodulationType.USB) ? high : -low;
 
                 ssbHrTarget = new float[len];
                 ssbHiTarget = new float[len];
@@ -494,7 +499,8 @@ namespace SDR_DEV_APP
                     ssbInterpAlpha = 0.0f;
                 }
 
-                cachedBw = bw;
+                cachedLow = low;
+                cachedHigh = high;
                 cachedFs = fs;
                 cachedType = type;
             }

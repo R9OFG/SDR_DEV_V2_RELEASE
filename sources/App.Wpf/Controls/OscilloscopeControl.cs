@@ -437,13 +437,13 @@ namespace SdrWpf.Controls
             string phaseText = double.IsNaN(phaseDeg) ? "φ —" : $"φ {phaseDeg:F1}°";
 
             statPaint.Color = _iTraceColor;
-            DrawBadge(canvas, $"I Peak: {FormatDb(peakI)}, {FormatVolts(peakI * 3.3f)}, RMS {FormatVolts(rmsI * 3.3f)}  {phaseText}",
+            DrawBadge(canvas, $"I Peak: {FormatDb(peakI)}, {FormatVolts(peakI * 3.3f)}, RMS {FormatVolts(rmsI * 3.3f)} {phaseText}",
                       6, 13, statPaint);
 
             string ampText = double.IsNaN(ampRatio) ? "Q/I —" : $"Q/I {ampRatio:F2}";
 
             statPaint.Color = _qTraceColor;
-            DrawBadge(canvas, $"Q Peak: {FormatDb(peakQ)}, {FormatVolts(peakQ * 3.3f)}, RMS {FormatVolts(rmsQ * 3.3f)}  {ampText}",
+            DrawBadge(canvas, $"Q Peak: {FormatDb(peakQ)}, {FormatVolts(peakQ * 3.3f)}, RMS {FormatVolts(rmsQ * 3.3f)} {ampText}",
                       6, h - 5, statPaint);
 
             _lastPixelWidth = w;
@@ -465,9 +465,9 @@ namespace SdrWpf.Controls
                 long now = Environment.TickCount64;
                 if (idx != _markerIdx || now - _markerStamp >= 200 || _markerText.Length == 0)
                 {
-                    // Фиксированная ширина полей — метка не дергается при смене значений
-                    _markerText = "I = " + FormatVoltage(wi[idx] * 3.3f, 8) + "   Q = "
-                                + FormatVoltage(wq[idx] * 3.3f, 8);
+                    // Без выравнивания пробелами — компактно, один пробел между параметрами
+                    _markerText = "I=" + FormatVoltage(wi[idx] * 3.3f, 1) + " Q="
+                                + FormatVoltage(wq[idx] * 3.3f, 1);
                     _markerIdx = idx;
                     _markerStamp = now;
                 }
@@ -478,9 +478,9 @@ namespace SdrWpf.Controls
                 float laneCenter = _zeroMode ? h * 0.5f : (inILane ? centerI : centerQ);
                 float uCursor = (laneCenter - my) / Math.Max(0.000001f, scale) * 3.3f;
 
-                string text = "t = " + timeMs.ToString("F2", System.Globalization.CultureInfo.InvariantCulture).PadLeft(8)
-                            + " ms   U = " + FormatVoltage(uCursor, 8)
-                            + "   (Sig. " + _markerText + ")";
+                string text = "t=" + timeMs.ToString("F2", System.Globalization.CultureInfo.InvariantCulture)
+                            + " ms U=" + FormatVoltage(uCursor, 1)
+                            + " (Sig. " + _markerText + ")";
 
                 using (var cursorPaint = new SKPaint
                 {
@@ -502,8 +502,16 @@ namespace SdrWpf.Controls
                     Typeface = SKTypeface.FromFamilyName("Consolas") ?? SKTypeface.Default
                 };
 
+                // Статистика под курсором — рядом с мышью, с учётом краёв графика
                 float tw = infoPaint.MeasureText(text);
-                DrawBadge(canvas, text, Math.Max(6f, w - tw - 6f), 13, infoPaint);
+                float bx = mx + 12f;
+                if (bx + tw + 4f > w) bx = Math.Max(4f, mx - tw - 12f);
+
+                float by = my - 12f;
+                if (by - infoPaint.TextSize < 2f) by = my + infoPaint.TextSize + 4f;
+                by = Math.Clamp(by, infoPaint.TextSize + 2f, Math.Max(infoPaint.TextSize + 2f, h - 4f));
+
+                DrawBadge(canvas, text, bx, by, infoPaint);
             }
         }
 
