@@ -9,8 +9,11 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <AssemblyName>SDR_DEV_WPF</AssemblyName>
     <RootNamespace>SdrWpf</RootNamespace>
-    <Version>2.0.2-beta</Version>
-    <InformationalVersion>2.0.2 beta</InformationalVersion>
+    <AppVersion>$([System.IO.File]::ReadAllText('$(MSBuildProjectDirectory)\version.txt').Trim())</AppVersion>
+    <Version>$(AppVersion)-beta</Version>
+    <InformationalVersion>$(AppVersion) beta</InformationalVersion>
+    <AssemblyVersion>$(AppVersion)</AssemblyVersion>
+    <FileVersion>$(AppVersion)</FileVersion>
     <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
     <ApplicationIcon>sound-wave.ico</ApplicationIcon>
   </PropertyGroup>

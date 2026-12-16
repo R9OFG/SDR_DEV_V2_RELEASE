@@ -47,6 +47,8 @@ namespace SdrWpf.Controls
         private SKColor _dimColor = new(0x18, 0x1E, 0x26);  // незажжённые сегменты
         private SKColor _peakColor = new(0xFF, 0xC1, 0x3A); // риска пика
         private SKColor _needleColor = new(0xFF, 0x6B, 0x5A); // стрелка
+        private SKColor _arrowColor = new(0xFF, 0x6B, 0x5A);  // стрелка дугового S-метра
+        private SKColor _digitsColor = new(0xC8, 0xD0, 0xDD); // цвет цифр шкалы
 
         // Сглаживание стрелки текущего уровня (0…1, доля шага за обновление)
         private float _levelSmoothing = 0.25f;
@@ -56,9 +58,6 @@ namespace SdrWpf.Controls
 
         // Горизонтальная шкала (полоса) вместо дуги
         private bool _horizontal;
-
-        private static readonly SKColor TextColor = new(0xC8, 0xD0, 0xDD);
-        private static readonly SKColor TickColor = new(0x3A, 0x44, 0x52);
 
         public SKColor BackgroundColor
         {
@@ -141,6 +140,18 @@ namespace SdrWpf.Controls
             set { if (_needleColor != value) { _needleColor = value; InvalidateVisual(); } }
         }
 
+        public SKColor ArrowColor
+        {
+            get => _arrowColor;
+            set { if (_arrowColor != value) { _arrowColor = value; InvalidateVisual(); } }
+        }
+
+        public SKColor DigitsColor
+        {
+            get => _digitsColor;
+            set { if (_digitsColor != value) { _digitsColor = value; InvalidateVisual(); } }
+        }
+
         public float LevelDb
         {
             get => _levelDb;
@@ -200,12 +211,12 @@ namespace SdrWpf.Controls
 
         private void DrawHorizontal(SKCanvas canvas, int w, int h)
         {
-            float textSize = Math.Clamp(h * 0.27f, 9f, 12f);
+            float textSize = Math.Clamp(h * 0.29f, 9.5f, 13f);
             float x0 = 24f;
             float x1 = w - 24f;
             if (x1 - x0 < 60) return;
 
-            float barThickness = Math.Max(6f, h * 0.28f);
+            float barThickness = Math.Max(4f, h * 0.187f);
 
             float labelBaseline, tickOuter, tickShort, tickLong, barTop;
 
@@ -250,7 +261,7 @@ namespace SdrWpf.Controls
             {
                 TextSize = textSize,
                 IsAntialias = true,
-                Typeface = SKTypeface.FromFamilyName("Consolas") ?? SKTypeface.Default,
+                Typeface = SKTypeface.FromFamilyName("Consolas", SKFontStyleWeight.SemiBold, SKFontStyleWidth.Normal, SKFontStyleSlant.Upright) ?? SKTypeface.Default,
                 TextAlign = SKTextAlign.Center
             };
 
@@ -277,37 +288,37 @@ namespace SdrWpf.Controls
                 canvas.DrawLine(xa, midY, xb, midY, segPaint);
             }
 
-            void Tick(float t, SKColor c, bool longTick)
+            void Tick(float t, bool longTick)
             {
                 float x = X(t);
-                tickPaint.Color = c.WithAlpha(0x99);
+                tickPaint.Color = _digitsColor.WithAlpha(0x99);
                 canvas.DrawLine(x, tickOuter, x, longTick ? tickLong : tickShort, tickPaint);
             }
 
-            void Label(float t, string s, SKColor c)
+            void Label(float t, string s)
             {
-                textPaint.Color = c;
+                textPaint.Color = _digitsColor;
                 canvas.DrawText(s, X(t), labelBaseline, textPaint);
-                Tick(t, c, true);
+                Tick(t, true);
             }
 
-            Label(DbToT(-121f), "1", ZoneColor(DbToT(-121f), tS5, tS9, t10, t20, t30));
-            Label(DbToT(-109f), "3", ZoneColor(DbToT(-109f), tS5, tS9, t10, t20, t30));
-            Label(DbToT(-97f), "5", ZoneColor(DbToT(-97f), tS5, tS9, t10, t20, t30));
-            Label(DbToT(-85f), "7", ZoneColor(DbToT(-85f), tS5, tS9, t10, t20, t30));
-            Label(tS9, "9", ZoneColor(tS9, tS5, tS9, t10, t20, t30));
-            Label(t20, "+20", ZoneColor(t20, tS5, tS9, t10, t20, t30));
-            Label(DbToT(-33f), "+40", ZoneColor(DbToT(-33f), tS5, tS9, t10, t20, t30));
-            Label(1f, "+60", _hi4Color);
+            Label(DbToT(-121f), "1");
+            Label(DbToT(-109f), "3");
+            Label(DbToT(-97f), "5");
+            Label(DbToT(-85f), "7");
+            Label(tS9, "9");
+            Label(t20, "+20");
+            Label(DbToT(-33f), "+40");
+            Label(1f, "+60");
 
-            Tick(DbToT(-127f), ZoneColor(DbToT(-127f), tS5, tS9, t10, t20, t30), false);
-            Tick(DbToT(-115f), ZoneColor(DbToT(-115f), tS5, tS9, t10, t20, t30), false);
-            Tick(DbToT(-103f), ZoneColor(DbToT(-103f), tS5, tS9, t10, t20, t30), false);
-            Tick(DbToT(-91f), ZoneColor(DbToT(-91f), tS5, tS9, t10, t20, t30), false);
-            Tick(DbToT(-79f), ZoneColor(DbToT(-79f), tS5, tS9, t10, t20, t30), false);
-            Tick(DbToT(-63f), ZoneColor(DbToT(-63f), tS5, tS9, t10, t20, t30), false);
-            Tick(DbToT(-43f), ZoneColor(DbToT(-43f), tS5, tS9, t10, t20, t30), false);
-            Tick(DbToT(-23f), ZoneColor(DbToT(-23f), tS5, tS9, t10, t20, t30), false);
+            Tick(DbToT(-127f), false);
+            Tick(DbToT(-115f), false);
+            Tick(DbToT(-103f), false);
+            Tick(DbToT(-91f), false);
+            Tick(DbToT(-79f), false);
+            Tick(DbToT(-63f), false);
+            Tick(DbToT(-43f), false);
+            Tick(DbToT(-23f), false);
 
             // Маркер пика
             if (_peakDb > MinDb + 0.5f)
@@ -363,7 +374,7 @@ namespace SdrWpf.Controls
 
             float arcThickness = Math.Max(7f, h * 0.085f);
             float barR = r;
-            float textSize = Math.Clamp(h * 0.135f, 10f, 15f);
+            float textSize = Math.Clamp(h * 0.145f, 10.5f, 16f);
 
             // Режим «цифры сверху»: риски и цифры снаружи дуги (сверху).
             // Иначе риски внутри, цифры под рисками.
@@ -374,7 +385,7 @@ namespace SdrWpf.Controls
 
             using var tickPaint = new SKPaint
             {
-                Color = TickColor,
+                Color = _digitsColor,
                 StrokeWidth = 1.1f,
                 IsAntialias = true,
                 Style = SKPaintStyle.Stroke,
@@ -385,7 +396,7 @@ namespace SdrWpf.Controls
             {
                 TextSize = textSize,
                 IsAntialias = true,
-                Typeface = SKTypeface.FromFamilyName("Consolas") ?? SKTypeface.Default,
+                Typeface = SKTypeface.FromFamilyName("Consolas", SKFontStyleWeight.SemiBold, SKFontStyleWidth.Normal, SKFontStyleSlant.Upright) ?? SKTypeface.Default,
                 TextAlign = SKTextAlign.Center
             };
 
@@ -431,50 +442,43 @@ namespace SdrWpf.Controls
 
             float labelR = _labelsAbove
                 ? r + textSize * 0.35f + 12.5f
-                : r - arcThickness * 1.9f;
+                : r - arcThickness * 1.9f - 5f;
 
             DrawLabel(canvas, cx, cy, labelR, tickOuter, tickLong, DbToT(-121f), "1",
-                      ZoneColor(DbToT(-121f), tS5, tS9, t10, t20, t30), tickPaint, textPaint);
+                      _digitsColor, tickPaint, textPaint);
             DrawLabel(canvas, cx, cy, labelR, tickOuter, tickLong, DbToT(-109f), "3",
-                      ZoneColor(DbToT(-109f), tS5, tS9, t10, t20, t30), tickPaint, textPaint);
+                      _digitsColor, tickPaint, textPaint);
             DrawLabel(canvas, cx, cy, labelR, tickOuter, tickLong, DbToT(-97f), "5",
-                      ZoneColor(DbToT(-97f), tS5, tS9, t10, t20, t30), tickPaint, textPaint);
+                      _digitsColor, tickPaint, textPaint);
             DrawLabel(canvas, cx, cy, labelR, tickOuter, tickLong, DbToT(-85f), "7",
-                      ZoneColor(DbToT(-85f), tS5, tS9, t10, t20, t30), tickPaint, textPaint);
+                      _digitsColor, tickPaint, textPaint);
             DrawLabel(canvas, cx, cy, labelR, tickOuter, tickLong, tS9, "9",
-                      ZoneColor(tS9, tS5, tS9, t10, t20, t30), tickPaint, textPaint);
+                      _digitsColor, tickPaint, textPaint);
             DrawLabel(canvas, cx, cy, labelR, tickOuter, tickLong, t20, "+20",
-                      ZoneColor(t20, tS5, tS9, t10, t20, t30), tickPaint, textPaint);
+                      _digitsColor, tickPaint, textPaint);
             DrawLabel(canvas, cx, cy, labelR, tickOuter, tickLong, DbToT(-33f), "+40",
-                      ZoneColor(DbToT(-33f), tS5, tS9, t10, t20, t30), tickPaint, textPaint);
-            DrawLabel(canvas, cx, cy, labelR, tickOuter, tickLong, 1f, "+60", _hi4Color, tickPaint, textPaint);
+                      _digitsColor, tickPaint, textPaint);
+            DrawLabel(canvas, cx, cy, labelR, tickOuter, tickLong, 1f, "+60",
+                      _digitsColor, tickPaint, textPaint);
 
             // Риски без цифр (чуть короче подписанных): 0, 2, 4, 6, 8, +10, +30, +50
-            DrawTick(canvas, cx, cy, tickOuter, tickShort, DbToT(-127f),
-                     ZoneColor(DbToT(-127f), tS5, tS9, t10, t20, t30), tickPaint);
-            DrawTick(canvas, cx, cy, tickOuter, tickShort, DbToT(-115f),
-                     ZoneColor(DbToT(-115f), tS5, tS9, t10, t20, t30), tickPaint);
-            DrawTick(canvas, cx, cy, tickOuter, tickShort, DbToT(-103f),
-                     ZoneColor(DbToT(-103f), tS5, tS9, t10, t20, t30), tickPaint);
-            DrawTick(canvas, cx, cy, tickOuter, tickShort, DbToT(-91f),
-                     ZoneColor(DbToT(-91f), tS5, tS9, t10, t20, t30), tickPaint);
-            DrawTick(canvas, cx, cy, tickOuter, tickShort, DbToT(-79f),
-                     ZoneColor(DbToT(-79f), tS5, tS9, t10, t20, t30), tickPaint);
-            DrawTick(canvas, cx, cy, tickOuter, tickShort, DbToT(-63f),
-                     ZoneColor(DbToT(-63f), tS5, tS9, t10, t20, t30), tickPaint);
-            DrawTick(canvas, cx, cy, tickOuter, tickShort, DbToT(-43f),
-                     ZoneColor(DbToT(-43f), tS5, tS9, t10, t20, t30), tickPaint);
-            DrawTick(canvas, cx, cy, tickOuter, tickShort, DbToT(-23f),
-                     ZoneColor(DbToT(-23f), tS5, tS9, t10, t20, t30), tickPaint);
+            DrawTick(canvas, cx, cy, tickOuter, tickShort, DbToT(-127f), _digitsColor, tickPaint);
+            DrawTick(canvas, cx, cy, tickOuter, tickShort, DbToT(-115f), _digitsColor, tickPaint);
+            DrawTick(canvas, cx, cy, tickOuter, tickShort, DbToT(-103f), _digitsColor, tickPaint);
+            DrawTick(canvas, cx, cy, tickOuter, tickShort, DbToT(-91f), _digitsColor, tickPaint);
+            DrawTick(canvas, cx, cy, tickOuter, tickShort, DbToT(-79f), _digitsColor, tickPaint);
+            DrawTick(canvas, cx, cy, tickOuter, tickShort, DbToT(-63f), _digitsColor, tickPaint);
+            DrawTick(canvas, cx, cy, tickOuter, tickShort, DbToT(-43f), _digitsColor, tickPaint);
+            DrawTick(canvas, cx, cy, tickOuter, tickShort, DbToT(-23f), _digitsColor, tickPaint);
 
             // "dB" справа от +60 (шкала выше S9 — относительные дБ)
             var rightEnd = PointAt(cx, cy, labelR, 1f);
-            textPaint.Color = _hi4Color;
+            textPaint.Color = _digitsColor;
             textPaint.TextAlign = SKTextAlign.Left;
             canvas.DrawText("dB", rightEnd.X + 11f, rightEnd.Y + textSize * 0.35f, textPaint);
             textPaint.TextAlign = SKTextAlign.Center;
 
-            // ---- Маркер пика ----
+            // ---- Маркер пика (риска) ----
             if (_peakDb > MinDb + 0.5f)
             {
                 float tp = DbToT(_peakDb);
@@ -491,19 +495,29 @@ namespace SdrWpf.Controls
                 canvas.DrawLine(p1, p2, peakPaint);
             }
 
-            // ---- Стрелка ----
+            // ---- Стрелка текущего уровня: радиально от центра дуги,
+            // в окне появляется с нижнего края и смотрит точно по риске ----
             {
-                var p1 = PointAt(cx, cy, r + arcThickness * 1.15f, tLevel);
-                var p2 = PointAt(cx, cy, r - arcThickness * 0.95f, tLevel);
+                var tip = PointAt(cx, cy, r + arcThickness * 0.55f, tLevel);
+
+                float startX = cx;
+                float startY = cy;
+                float dy = tip.Y - cy;
+                if (cy > h && MathF.Abs(dy) > 0.001f)
+                {
+                    float u = (h + 1f - cy) / dy;
+                    startX = cx + (tip.X - cx) * u;
+                    startY = h + 1f;
+                }
 
                 using var needle = new SKPaint
                 {
-                    Color = _needleColor,
+                    Color = _arrowColor,
                     StrokeWidth = 2.2f,
                     IsAntialias = true,
                     StrokeCap = SKStrokeCap.Round
                 };
-                canvas.DrawLine(p1, p2, needle);
+                canvas.DrawLine(startX, startY, tip.X, tip.Y, needle);
             }
         }
 
@@ -522,7 +536,7 @@ namespace SdrWpf.Controls
 
         private static void DrawLabel(SKCanvas canvas, float cx, float cy, float labelR,
                                       float tickFrom, float tickTo,
-                                      float t, string label, SKColor color,
+                                      float t, string label, SKColor digitsColor,
                                       SKPaint tickPaint, SKPaint textPaint)
         {
             t = Math.Clamp(t, 0f, 1f);
@@ -530,11 +544,11 @@ namespace SdrWpf.Controls
             var p1 = PointAt(cx, cy, tickFrom, t);
             var p2 = PointAt(cx, cy, tickTo, t);
 
-            tickPaint.Color = color.WithAlpha(0x99);
+            tickPaint.Color = digitsColor.WithAlpha(0x99);
             canvas.DrawLine(p1, p2, tickPaint);
 
             var p = PointAt(cx, cy, labelR, t);
-            textPaint.Color = color;
+            textPaint.Color = digitsColor;
             canvas.DrawText(label, p.X, p.Y + textPaint.TextSize * 0.35f, textPaint);
         }
     }

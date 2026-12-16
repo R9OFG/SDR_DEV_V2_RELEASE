@@ -59,6 +59,11 @@
                             Content="{Binding [FreqManagerShort], Source={x:Static loc:Loc.Instance}}"
                             Width="112" Margin="0,0,16,0" Click="BtnFreqManager_Click"/>
                     <ComboBox x:Name="CmbLang" Width="80" SelectionChanged="CmbLang_SelectionChanged"/>
+                    <Button x:Name="BtnAbout" Content="?" Style="{StaticResource FlatButton}"
+                            Width="32" Height="32" Padding="0" Margin="8,0,0,0"
+                            FontSize="14" FontWeight="Bold"
+                            ToolTip="{Binding [AboutTooltip], Source={x:Static loc:Loc.Instance}}"
+                            Click="BtnAbout_Click"/>
                 </StackPanel>
             </Grid>
         </Border>
@@ -81,7 +86,7 @@
                     <RowDefinition x:Name="RowBottom" Height="2.2*" MinHeight="160"/>
                 </Grid.RowDefinitions>
 
-                <Border Grid.Row="0" Style="{StaticResource Card}" Padding="8" Margin="0">
+                <Border Grid.Row="2" Style="{StaticResource Card}" Padding="8" Margin="0">
                     <Grid>
                         <Grid.RowDefinitions>
                             <RowDefinition Height="Auto"/>
@@ -92,8 +97,9 @@
                                 <ColumnDefinition Width="Auto"/>
                                 <ColumnDefinition Width="Auto"/>
                                 <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
                             </Grid.ColumnDefinitions>
-                            <TextBlock Grid.Column="0" Text="{Binding [Waterfall], Source={x:Static loc:Loc.Instance}}"
+                            <TextBlock x:Name="LblWaterfallTitle" Grid.Column="0" Text="{Binding [Waterfall], Source={x:Static loc:Loc.Instance}}"
                                        Style="{StaticResource SectionTitle}"/>
                             <TextBlock x:Name="LblWavInfo" Grid.Column="1" Margin="12,0,0,0"
                                        Style="{StaticResource Label}" VerticalAlignment="Center"
@@ -103,6 +109,10 @@
                                          Margin="10,0,0,0" Minimum="0" Maximum="1" Value="0"
                                          HorizontalAlignment="Stretch" VerticalAlignment="Center"
                                          Visibility="Collapsed"/>
+                            <TextBlock x:Name="LblWaterfallTime" Grid.Column="3" Margin="12,0,0,8"
+                                       Style="{StaticResource SectionTitle}"
+                                       HorizontalAlignment="Right"
+                                       Typography.NumeralAlignment="Tabular"/>
                         </Grid>
                         <controls:WaterfallControl x:Name="Waterfall" Grid.Row="1"/>
                     </Grid>
@@ -112,7 +122,7 @@
                               Style="{StaticResource SplitterLine}"
                               ResizeDirection="Rows" ResizeBehavior="PreviousAndNext"/>
 
-                <Border Grid.Row="2" Style="{StaticResource Card}" Padding="8" Margin="0">
+                <Border Grid.Row="0" Style="{StaticResource Card}" Padding="8" Margin="0">
                     <Grid>
                         <Grid.RowDefinitions>
                             <RowDefinition Height="Auto"/>
@@ -194,19 +204,26 @@
                                     <Grid Margin="0,3,0,0">
                                         <Grid.ColumnDefinitions>
                                             <ColumnDefinition Width="Auto"/>
+                                            <ColumnDefinition Width="Auto"/>
                                             <ColumnDefinition Width="*"/>
                                             <ColumnDefinition Width="Auto"/>
                                         </Grid.ColumnDefinitions>
-                                        <TextBlock x:Name="LblSMeterS" Grid.Column="0"
+                                        <Button x:Name="BtnSMeterMode" Grid.Column="0" Content="PEAK"
+                                                Style="{StaticResource FlatButton}"
+                                                Padding="6,1" FontSize="10" FontWeight="SemiBold"
+                                                Height="20" MinWidth="44" VerticalAlignment="Center"
+                                                Margin="0,0,6,0" Click="BtnSMeterMode_Click"
+                                                ToolTip="PEAK / RMS"/>
+                                        <TextBlock x:Name="LblSMeterS" Grid.Column="1"
                                                    FontFamily="Consolas" FontSize="11" FontWeight="SemiBold"
                                                    HorizontalAlignment="Center"
                                                    Foreground="{DynamicResource TextBrush}"/>
-                                        <TextBlock x:Name="LblSMeterDb" Grid.Column="1"
-                                                   FontFamily="Consolas" FontSize="11"
+                                        <TextBlock x:Name="LblSMeterDb" Grid.Column="2"
+                                                   FontFamily="Consolas" FontSize="11" FontWeight="SemiBold"
                                                    HorizontalAlignment="Center"
                                                    Foreground="{DynamicResource TextBrush}"/>
-                                        <TextBlock x:Name="LblSMeterPeak" Grid.Column="2"
-                                                   FontFamily="Consolas" FontSize="11"
+                                        <TextBlock x:Name="LblSMeterPeak" Grid.Column="3"
+                                                   FontFamily="Consolas" FontSize="11" FontWeight="SemiBold"
                                                    HorizontalAlignment="Center"
                                                    Foreground="{DynamicResource TextBrush}"/>
                                     </Grid>
@@ -227,11 +244,15 @@
                                         <Button Content="AM"  Tag="AM"  Click="Mode_Click" Style="{StaticResource FlatButton}"/>
                                     </UniformGrid>
 
-                                    <TextBlock x:Name="LblBw" Style="{StaticResource Label}"/>
+                                    <TextBlock x:Name="LblBwLow" Style="{StaticResource Label}"/>
+                                    <Slider x:Name="SldBwLow" Minimum="0" Maximum="15000" Value="0"
+                                            SmallChange="10" ValueChanged="SldBwLow_Changed"/>
+
+                                    <TextBlock x:Name="LblBw" Style="{StaticResource Label}" Margin="0,4,0,0"/>
                                     <Slider x:Name="SldBw" Minimum="200" Maximum="15000" Value="2700"
                                             ValueChanged="SldBw_Changed"/>
 
-                                    <UniformGrid Columns="6" Margin="0,6,0,0">
+                                    <UniformGrid x:Name="BwPresetGrid" Columns="6" Margin="0,6,0,0">
                                         <Button Content="500" Tag="500" Click="BtnBwPreset_Click"
                                                 Style="{StaticResource FlatButton}" Padding="0" Height="26"
                                                 FontSize="11" Margin="0,0,2,0"/>
@@ -251,6 +272,10 @@
                                                 Style="{StaticResource FlatButton}" Padding="0" Height="26"
                                                 FontSize="11"/>
                                     </UniformGrid>
+
+                                    <TextBlock x:Name="LblCwPitch" Style="{StaticResource Label}" Margin="0,8,0,0"/>
+                                    <Slider x:Name="SldCwPitch" Minimum="300" Maximum="1000" Value="600"
+                                            SmallChange="10" ValueChanged="SldCwPitch_Changed"/>
 
                                     <TextBlock x:Name="LblCenter" Style="{StaticResource Label}" Margin="0,10,0,4"/>
                                     <Button x:Name="BtnCenter" Style="{StaticResource FlatButton}"
@@ -625,24 +650,26 @@
                                                Style="{StaticResource SectionTitle}" Margin="0,12,0,0"/>
                                     <ComboBox x:Name="CmbFft" Margin="0,4,0,10" SelectionChanged="CmbFft_SelectionChanged"/>
 
-                                    <TextBlock Text="{Binding [Waterfall], Source={x:Static loc:Loc.Instance}}"
+                                    <TextBlock Text="{Binding [Spectrum], Source={x:Static loc:Loc.Instance}}"
                                                Style="{StaticResource SectionTitle}"/>
+                                    <TextBlock x:Name="LblSpecRef" Style="{StaticResource Label}"/>
+                                    <Slider x:Name="SldSpecRef" Minimum="-160" Maximum="60" Value="-60" ValueChanged="SldSpecRef_Changed"/>
+                                    <TextBlock x:Name="LblSpecRange" Style="{StaticResource Label}"/>
+                                    <Slider x:Name="SldSpecRange" Minimum="20" Maximum="200" Value="100" ValueChanged="SldSpecRange_Changed"/>
+                                    <TextBlock x:Name="LblSpecSmooth" Style="{StaticResource Label}" Margin="0,4,0,0"/>
+                                    <Slider x:Name="SldSpecSmooth" Minimum="0" Maximum="100" Value="0" ValueChanged="SldSpecSmooth_Changed"/>
+                                    <CheckBox x:Name="ChkSpecFill" Margin="0,4,0,0"
+                                              Content="{Binding [FillDown], Source={x:Static loc:Loc.Instance}}"
+                                              Checked="ChkSpecFill_Changed" Unchecked="ChkSpecFill_Changed"/>
+
+                                    <TextBlock Text="{Binding [Waterfall], Source={x:Static loc:Loc.Instance}}"
+                                               Style="{StaticResource SectionTitle}" Margin="0,10,0,0"/>
                                     <TextBlock x:Name="LblWfRef" Style="{StaticResource Label}"/>
                                     <Slider x:Name="SldWfRef" Minimum="-140" Maximum="20" Value="-70" ValueChanged="SldWfRef_Changed"/>
                                     <TextBlock x:Name="LblWfRange" Style="{StaticResource Label}"/>
                                     <Slider x:Name="SldWfRange" Minimum="20" Maximum="200" Value="60" ValueChanged="SldWfRange_Changed"/>
                                     <TextBlock x:Name="LblWfHistory" Style="{StaticResource Label}" Margin="0,4,0,0"/>
                                     <Slider x:Name="SldWfHistory" Minimum="0" Maximum="100" Value="9" ValueChanged="SldWfHistory_Changed"/>
-
-                                    <TextBlock Text="{Binding [Spectrum], Source={x:Static loc:Loc.Instance}}"
-                                               Style="{StaticResource SectionTitle}" Margin="0,10,0,0"/>
-                                    <TextBlock x:Name="LblSpecRef" Style="{StaticResource Label}"/>
-                                    <Slider x:Name="SldSpecRef" Minimum="-160" Maximum="60" Value="-60" ValueChanged="SldSpecRef_Changed"/>
-                                    <TextBlock x:Name="LblSpecRange" Style="{StaticResource Label}"/>
-                                    <Slider x:Name="SldSpecRange" Minimum="20" Maximum="200" Value="100" ValueChanged="SldSpecRange_Changed"/>
-                                    <CheckBox x:Name="ChkSpecFill" Margin="0,4,0,0"
-                                              Content="{Binding [FillDown], Source={x:Static loc:Loc.Instance}}"
-                                              Checked="ChkSpecFill_Changed" Unchecked="ChkSpecFill_Changed"/>
 
                                     <StackPanel x:Name="PnlIqLevels">
                                         <TextBlock Text="I / Q" Style="{StaticResource SectionTitle}" Margin="0,10,0,0"/>
@@ -715,6 +742,10 @@
                                         <TextBlock x:Name="LblAudioRange" Style="{StaticResource Label}" Margin="0,4,0,0"/>
                                         <Slider x:Name="SldAudioRange" Minimum="20" Maximum="200" Value="80"
                                                 ValueChanged="SldAudioRange_Changed"/>
+
+                                        <TextBlock x:Name="LblAudioSmooth" Style="{StaticResource Label}" Margin="0,4,0,0"/>
+                                        <Slider x:Name="SldAudioSmooth" Minimum="0" Maximum="100" Value="0"
+                                                ValueChanged="SldAudioSmooth_Changed"/>
 
                                         <CheckBox x:Name="ChkAudioFill" IsChecked="True" Margin="0,4,0,0"
                                                   Content="{Binding [FillDown], Source={x:Static loc:Loc.Instance}}"
