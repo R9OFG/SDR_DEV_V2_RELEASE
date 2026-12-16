@@ -82,6 +82,12 @@ namespace SdrWpf
         private bool _audioScopeSensDragging;
         private bool _specSmoothDragging;
         private bool _audioSmoothDragging;
+        private bool _audioSpanDragging;
+        private bool _audioRangeDragging;
+        private bool _audioRefDragging;
+        private bool _wfRefDragging, _wfRangeDragging;
+        private bool _specRefDragging, _specRangeDragging;
+        private bool _iqRefDragging, _iqRangeDragging;
         private static readonly double[] BwPresetValues = { 500, 2400, 2700, 3000, 6000, 10000 };
         private readonly double[] _bwPresetLow = new double[BwPresetValues.Length];
         private readonly double[] _bwPresetHigh = new double[BwPresetValues.Length];
@@ -1614,6 +1620,19 @@ namespace SdrWpf
         private void SldAudioSpan_Changed(object sender, RoutedPropertyChangedEventArgs<double> e)
         {
             if (_audioInit) return;
+
+            // При перетаскивании бегунка — шаг 1 кГц.
+            if (_audioSpanDragging)
+            {
+                double snapped = Math.Clamp(Math.Round(e.NewValue),
+                                            SldAudioSpan.Minimum, SldAudioSpan.Maximum);
+                if (Math.Abs(snapped - e.NewValue) > 0.001)
+                {
+                    SldAudioSpan.Value = snapped;
+                    return;
+                }
+            }
+
             _audioSpanKhz = Math.Clamp(e.NewValue, 1.0, 20.0);
             AudioSpectrum.SetFrequencySpan(_audioSpanKhz * 1000.0);
             UpdateAudioLabels();
@@ -1635,6 +1654,7 @@ namespace SdrWpf
         private void SldAudioRef_Changed(object sender, RoutedPropertyChangedEventArgs<double> e)
         {
             if (_audioInit) return;
+            if (SnapWhileDragging(SldAudioRef, _audioRefDragging, e.NewValue, 10.0)) return;
             _audioRef = (float)e.NewValue;
             UpdateAudioLabels();
             IniFile.Set("UI", "AudioRef", _audioRef);
@@ -1643,6 +1663,7 @@ namespace SdrWpf
         private void SldAudioRange_Changed(object sender, RoutedPropertyChangedEventArgs<double> e)
         {
             if (_audioInit) return;
+            if (SnapWhileDragging(SldAudioRange, _audioRangeDragging, e.NewValue, 10.0)) return;
             _audioRange = (float)e.NewValue;
             UpdateAudioLabels();
             IniFile.Set("UI", "AudioRange", _audioRange);
@@ -1721,7 +1742,7 @@ namespace SdrWpf
 
             if (_audioScopeSensDragging)
             {
-                double snapped = Math.Clamp(Math.Round(e.NewValue / 10.0) * 10.0,
+                double snapped = Math.Clamp(Math.Round(e.NewValue),
                                             SldAudioScopeSens.Minimum, SldAudioScopeSens.Maximum);
                 if (Math.Abs(snapped - e.NewValue) > 0.001)
                 {
@@ -1910,24 +1931,28 @@ namespace SdrWpf
 
         private void SldWfRef_Changed(object sender, RoutedPropertyChangedEventArgs<double> e)
         {
+            if (SnapWhileDragging(SldWfRef, _wfRefDragging, e.NewValue, 10.0)) return;
             _wfRef = (float)e.NewValue;
             UpdateDisplayLabels();
         }
 
         private void SldWfRange_Changed(object sender, RoutedPropertyChangedEventArgs<double> e)
         {
+            if (SnapWhileDragging(SldWfRange, _wfRangeDragging, e.NewValue, 10.0)) return;
             _wfRange = (float)e.NewValue;
             UpdateDisplayLabels();
         }
 
         private void SldSpecRef_Changed(object sender, RoutedPropertyChangedEventArgs<double> e)
         {
+            if (SnapWhileDragging(SldSpecRef, _specRefDragging, e.NewValue, 10.0)) return;
             _specRef = (float)e.NewValue;
             UpdateDisplayLabels();
         }
 
         private void SldSpecRange_Changed(object sender, RoutedPropertyChangedEventArgs<double> e)
         {
+            if (SnapWhileDragging(SldSpecRange, _specRangeDragging, e.NewValue, 10.0)) return;
             _specRange = (float)e.NewValue;
             UpdateDisplayLabels();
         }
@@ -1952,14 +1977,29 @@ namespace SdrWpf
 
         private void SldIqRef_Changed(object sender, RoutedPropertyChangedEventArgs<double> e)
         {
+            if (SnapWhileDragging(SldIqRef, _iqRefDragging, e.NewValue, 10.0)) return;
             _iqRef = (float)e.NewValue;
             UpdateDisplayLabels();
         }
 
         private void SldIqRange_Changed(object sender, RoutedPropertyChangedEventArgs<double> e)
         {
+            if (SnapWhileDragging(SldIqRange, _iqRangeDragging, e.NewValue, 10.0)) return;
             _iqRange = (float)e.NewValue;
             UpdateDisplayLabels();
+        }
+
+        // Шаг при перетаскивании бегунка (например, ±10 дБ для уровней/диапазонов).
+        private static bool SnapWhileDragging(Slider slider, bool dragging, double value, double step)
+        {
+            if (!dragging) return false;
+            double snapped = Math.Clamp(Math.Round(value / step) * step, slider.Minimum, slider.Maximum);
+            if (Math.Abs(snapped - value) > 0.001)
+            {
+                slider.Value = snapped;
+                return true;
+            }
+            return false;
         }
 
         private void UpdateDisplayLabels()
@@ -3709,6 +3749,15 @@ namespace SdrWpf
             AttachSliderDragSnap(SldAudioScopeSens, v => _audioScopeSensDragging = v);
             AttachSliderDragSnap(SldSpecSmooth, v => _specSmoothDragging = v);
             AttachSliderDragSnap(SldAudioSmooth, v => _audioSmoothDragging = v);
+            AttachSliderDragSnap(SldAudioSpan, v => _audioSpanDragging = v);
+            AttachSliderDragSnap(SldAudioRange, v => _audioRangeDragging = v);
+            AttachSliderDragSnap(SldAudioRef, v => _audioRefDragging = v);
+            AttachSliderDragSnap(SldWfRef, v => _wfRefDragging = v);
+            AttachSliderDragSnap(SldWfRange, v => _wfRangeDragging = v);
+            AttachSliderDragSnap(SldSpecRef, v => _specRefDragging = v);
+            AttachSliderDragSnap(SldSpecRange, v => _specRangeDragging = v);
+            AttachSliderDragSnap(SldIqRef, v => _iqRefDragging = v);
+            AttachSliderDragSnap(SldIqRange, v => _iqRangeDragging = v);
         }
 
         private static void AttachSliderDragSnap(Slider slider, Action<bool> setDragging)
@@ -4139,6 +4188,7 @@ namespace SdrWpf
             double step = ReferenceEquals(slider, SldTrigLevel) ? 0.00001
                 : ReferenceEquals(slider, SldAudioScopeTime) ? 0.01
                 : ReferenceEquals(slider, SldAudioScopeSens) ? 0.1
+                : ReferenceEquals(slider, SldAudioSpan) ? 0.1
                 : 1.0;
 
             SetSliderValue(slider, slider.Value + (e.Delta > 0 ? step : -step));
@@ -4161,6 +4211,7 @@ namespace SdrWpf
             double step = ReferenceEquals(slider, SldTrigLevel) ? 0.0001
                 : ReferenceEquals(slider, SldAudioScopeTime) ? 0.1
                 : ReferenceEquals(slider, SldAudioScopeSens) ? 1.0
+                : ReferenceEquals(slider, SldAudioSpan) ? 1.0
                 : 10.0;
 
             SetSliderValue(slider, slider.Value + (target >= slider.Value ? step : -step));
