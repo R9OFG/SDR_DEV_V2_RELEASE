@@ -75,6 +75,7 @@ namespace SdrWpf.Controls
         private float[]? _smoothData;
         private bool _smoothInit;
 
+        private bool _showInfo = true;
         private bool _showPointInfo;
         private bool _hasMouse;
         private float _mouseX;
@@ -142,6 +143,18 @@ namespace SdrWpf.Controls
             {
                 if (_bgColor == value) return;
                 _bgColor = value;
+                InvalidateVisual();
+            }
+        }
+
+        /// <summary>Показывать статистику в правом верхнем углу (пик/SNR/полоса).</summary>
+        public bool ShowInfo
+        {
+            get => _showInfo;
+            set
+            {
+                if (_showInfo == value) return;
+                _showInfo = value;
                 InvalidateVisual();
             }
         }
@@ -858,7 +871,7 @@ namespace SdrWpf.Controls
             }
 
             // ---- Информация в правом верхнем углу (пик/SNR/полоса) ----
-            if (!string.IsNullOrEmpty(_info))
+            if (_showInfo && !string.IsNullOrEmpty(_info))
             {
                 using var infoPaint = new SKPaint
                 {

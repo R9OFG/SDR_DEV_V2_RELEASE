@@ -224,9 +224,9 @@
                                     <Grid Margin="0,3,0,0">
                                         <Grid.ColumnDefinitions>
                                             <ColumnDefinition Width="Auto"/>
-                                            <ColumnDefinition Width="Auto"/>
                                             <ColumnDefinition Width="*"/>
-                                            <ColumnDefinition Width="Auto"/>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="*"/>
                                         </Grid.ColumnDefinitions>
                                         <Button x:Name="BtnSMeterMode" Grid.Column="0" Content="PEAK"
                                                 Style="{StaticResource FlatButton}"
@@ -234,18 +234,28 @@
                                                 Height="20" MinWidth="44" VerticalAlignment="Center"
                                                 Margin="0,0,6,0" Click="BtnSMeterMode_Click"
                                                 ToolTip="PEAK / RMS"/>
-                                        <TextBlock x:Name="LblSMeterS" Grid.Column="1"
-                                                   FontFamily="Consolas" FontSize="11" FontWeight="SemiBold"
-                                                   HorizontalAlignment="Center"
-                                                   Foreground="{DynamicResource TextBrush}"/>
-                                        <TextBlock x:Name="LblSMeterDb" Grid.Column="2"
-                                                   FontFamily="Consolas" FontSize="11" FontWeight="SemiBold"
-                                                   HorizontalAlignment="Center"
-                                                   Foreground="{DynamicResource TextBrush}"/>
-                                        <TextBlock x:Name="LblSMeterPeak" Grid.Column="3"
-                                                   FontFamily="Consolas" FontSize="11" FontWeight="SemiBold"
-                                                   HorizontalAlignment="Center"
-                                                   Foreground="{DynamicResource TextBrush}"/>
+                                        <!-- Каждое значение в своей фиксированной рамке; колонки равной ширины -->
+                                        <Border Grid.Column="1" BorderBrush="{DynamicResource BorderBrush}"
+                                                BorderThickness="1" CornerRadius="4" Padding="1,1" Margin="0,0,3,0">
+                                            <TextBlock x:Name="LblSMeterS"
+                                                       FontFamily="Consolas" FontSize="14" FontWeight="SemiBold"
+                                                       HorizontalAlignment="Center"
+                                                       Foreground="{DynamicResource TextBrush}"/>
+                                        </Border>
+                                        <Border Grid.Column="2" BorderBrush="{DynamicResource BorderBrush}"
+                                                BorderThickness="1" CornerRadius="4" Padding="1,1" Margin="0,0,3,0">
+                                            <TextBlock x:Name="LblSMeterDb"
+                                                       FontFamily="Consolas" FontSize="14" FontWeight="SemiBold"
+                                                       HorizontalAlignment="Center"
+                                                       Foreground="{DynamicResource TextBrush}"/>
+                                        </Border>
+                                        <Border Grid.Column="3" BorderBrush="{DynamicResource BorderBrush}"
+                                                BorderThickness="1" CornerRadius="4" Padding="1,1">
+                                            <TextBlock x:Name="LblSMeterPeak"
+                                                       FontFamily="Consolas" FontSize="14" FontWeight="SemiBold"
+                                                       HorizontalAlignment="Center"
+                                                       Foreground="{DynamicResource TextBrush}"/>
+                                        </Border>
                                     </Grid>
                                 </StackPanel>
                             </Border>

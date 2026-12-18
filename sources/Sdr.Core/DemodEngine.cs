@@ -89,6 +89,7 @@ namespace SDR_DEV_APP
 
         private readonly AppBiquadNotch _appNotch = new();
         private readonly NnrProcessor _nnr = new();
+        private readonly DcBlocker _dcBlocker = new();
 
         private const float AgcNoiseGate = 0.001f;
         private const float BaseGain = 10.0f;
@@ -103,6 +104,7 @@ namespace SDR_DEV_APP
         {
             if (fs <= 0) return;
             _sampleRate = fs;
+            _dcBlocker.SetSampleRate(fs);
             RecalcAgc(fs);
             RecalcSquelch(fs);
             RefreshAppNotch();
@@ -136,6 +138,8 @@ namespace SDR_DEV_APP
             _sqEnv = 0f;
             _sqGate = 0f;
             _sqOpen = false;
+
+            _dcBlocker.Reset();
         }
 
         /// <summary>
@@ -247,7 +251,7 @@ namespace SDR_DEV_APP
                 }
             }
 
-            if (DcCorrection) DSP.ApplyDcCorrection(iS, qS);
+            if (DcCorrection) _dcBlocker.Process(iS, qS);
             if (GainBalance) DSP.ApplyGainBalance(qS, GainRatio);
             if (PhaseCorrection) DSP.ApplyPhaseCorrection(iS, qS, PhaseDeg);
 
