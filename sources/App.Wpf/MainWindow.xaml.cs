@@ -2685,7 +2685,8 @@ namespace SdrWpf
                     if (SMeter != null) SMeter.ArrowColor = c;
                 }));
 
-            var peakItem = ColorMenuItem(Loc.Instance.Text("SMeterPeak"), _smPeakColor,
+            var peakItem = ColorMenuItem(
+                Loc.Instance.Text(_smPeakArrow ? "SMeterPeak" : "SMeterPeakTick"), _smPeakColor,
                 (s, e) => PickColor("Spectrum", SkinKey("SMeterPeakColor"), _smPeakColor, c =>
                 {
                     _smPeakColor = c;
@@ -2711,6 +2712,7 @@ namespace SdrWpf
                 _smPeakArrow = peakArrowItem.IsChecked;
                 IniFile.Set("UI", "SMeterPeakArrow", _smPeakArrow ? 1 : 0);
                 if (SMeter != null) SMeter.PeakArrow = _smPeakArrow;
+                SetColorMenuItemText(peakItem, Loc.Instance.Text(_smPeakArrow ? "SMeterPeak" : "SMeterPeakTick"));
             };
 
             var labelsItem = new MenuItem
@@ -2783,6 +2785,7 @@ namespace SdrWpf
                 UpdateColorSwatch(peakItem, _smPeakColor);
                 UpdateColorSwatch(digitsItem, _smDigitsColor);
                 peakArrowItem.IsChecked = _smPeakArrow;
+                SetColorMenuItemText(peakItem, Loc.Instance.Text(_smPeakArrow ? "SMeterPeak" : "SMeterPeakTick"));
                 labelsItem.IsChecked = _smLabelsAbove;
                 horizItem.IsChecked = _smHorizontal;
             };
@@ -3028,6 +3031,20 @@ namespace SdrWpf
 
             swatch.Background = new SolidColorBrush(
                 System.Windows.Media.Color.FromRgb(color.Red, color.Green, color.Blue));
+        }
+
+        // Обновить подпись цветового пункта меню, сохранив кубик текущего цвета
+        private static void SetColorMenuItemText(MenuItem item, string text)
+        {
+            if (item.Header is not StackPanel panel) return;
+            foreach (var child in panel.Children)
+            {
+                if (child is TextBlock tb)
+                {
+                    tb.Text = text;
+                    return;
+                }
+            }
         }
 
         // Колесо мыши по цифровому индикатору частоты
