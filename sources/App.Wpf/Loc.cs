@@ -83,6 +83,7 @@ namespace SdrWpf
                 "SMeterNeedle" => ru ? "Цвет риски уровня…" : "Level marker color…",
                 "SMeterArrow" => ru ? "Цвет стрелки…" : "Needle color…",
                 "SMeterPeak" => ru ? "Цвет стрелки пика…" : "Peak needle color…",
+                "SMeterPeakTick" => ru ? "Цвет риски пика…" : "Peak marker color…",
                 "SMeterPeakArrow" => ru ? "Стрелка пика" : "Peak needle",
                 "SMeterCalApply" => ru ? "Применить калибровку" : "Apply calibration",
                 "SMeterDigitsColor" => ru ? "Цвет цифр шкалы…" : "Scale digits color…",
