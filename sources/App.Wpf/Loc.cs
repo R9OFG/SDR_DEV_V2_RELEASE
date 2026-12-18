@@ -104,7 +104,7 @@ namespace SdrWpf
                 "BottomIq" => "I/Q",
                 "BottomAudio" => ru ? "Аудио" : "Audio",
                 "BottomScope" => ru ? "Осциллограф" : "Oscilloscope",
-                "BottomNone" => ru ? "Ничего" : "Nothing",
+                "BottomNone" => ru ? "Отключено" : "Off",
                 "AudioTitle" => ru ? "АУДИО" : "AUDIO",
                 "AudioSpectrum" => ru ? "СПЕКТР АУДИО" : "AUDIO SPECTRUM",
                 "AudioScope" => ru ? "ОСЦИЛЛОГРАММА АУДИО" : "AUDIO WAVEFORM",
@@ -266,6 +266,7 @@ namespace SdrWpf
                 "Send" => ru ? "Отправить" : "Send",
                 "NotConnected" => ru ? "CAT не подключен" : "CAT is not connected",
                 "PointInfo" => ru ? "Точка курсора" : "Mouse Point Info",
+                "GraphStats" => ru ? "Информация о сигнале" : "Signal info",
                 "CatTerminalTitle" => ru ? "SDR-DEV — терминал CAT" : "SDR-DEV — CAT terminal",
 
                 "Parameters" => ru ? "ПАРАМЕТРЫ" : "PARAMETERS",

@@ -101,6 +101,7 @@ namespace SdrWpf
 
         // Воспроизведение WAV/IQ-файла
         private const string WavEntry = "WAV_IQ_FILE";
+        private readonly DcBlocker _dcBlocker = new();
         private WavSignalSource? _wavSource;
         private string _wavPath = "";
         private bool _wavLoop;
@@ -358,6 +359,8 @@ namespace SdrWpf
         private int _specSmooth;
         private bool _iqFill = true;
         private bool _pointInfo;
+        private bool _spectrumStats = true;
+        private bool _audioSpectrumStats = true;
         private bool _bandEdges = true;
         private int _wfTimeGridSec = 5;
 
@@ -390,6 +393,11 @@ namespace SdrWpf
         private long _smPeakHoldTicks;
         private long _smRmsPeakLastTicks;
         private long _smRmsPeakHoldTicks;
+        // mV/dBm под S-метром: усреднение за 0,5 с и обновление подписей раз в 0,5 с
+        private double _smAvgPowerSum;
+        private int _smAvgSamples;
+        private long _smAvgWindowTicks;
+        private bool _smAvgSync = true;
         private double _smCalDb;
         private bool _smCalApplied = true;
         private DateTime _lastAutoNotch = DateTime.MinValue;
@@ -487,6 +495,7 @@ namespace SdrWpf
 
             BuildGraphMenus();
             ApplyPointInfo();
+            ApplyGraphStats();
 
             CmbLang.ItemsSource = new[] { "RUS", "ENG" };
             CmbLang.SelectedItem = Loc.Instance.Language;
@@ -787,6 +796,7 @@ namespace SdrWpf
                 {
                     // WAV/IQ-файл (путь уже выбран выше)
                     var wav = new WavSignalSource(_wavPath) { Loop = _wavLoop };
+                    _dcBlocker.SetSampleRate(wav.SampleRate);
                     wav.SamplesAvailable += OnSamples;
                     wav.PositionChanged += p => Dispatcher.BeginInvoke(() => UpdateWavProgress(p));
                     wav.PlaybackCompleted += () => Dispatcher.BeginInvoke(() =>
@@ -808,6 +818,7 @@ namespace SdrWpf
                 {
                     var dev = _devices[CmbDevice.SelectedIndex - 1];
                     var wasapi = new WasapiSignalSource(dev);
+                    _dcBlocker.SetSampleRate(wasapi.SampleRate);
                     wasapi.SamplesAvailable += OnSamples;
                     wasapi.CaptureError += msg => Dispatcher.BeginInvoke(() =>
                     {
@@ -1000,6 +1011,7 @@ namespace SdrWpf
             }
 
             StopAudioOutput();
+            _dcBlocker.Reset();
 
             Scope.Clear();
             ClearAudioAnalysis();
@@ -1229,10 +1241,13 @@ namespace SdrWpf
             _txMonActive = false;
 
             // Без подключения к нашему SDR (WAV, TCI-клиент, чужой источник)
-            // принудительно убираем постоянную составляющую I/Q — иначе в центре
-            // комплексного спектра и водопада остаётся DC-пик.
+            // непрерывно убираем постоянную составляющую I/Q медленным DC-блокером
+            // (без вычитания среднего по каждому блоку — иначе на границах блоков
+            // появляются ступеньки и комбинационные пики около нуля).
             if (!IsOwnSdrConnected)
-                DSP.ApplyDcCorrection(i.AsSpan(0, n), q.AsSpan(0, n));
+                _dcBlocker.Process(i.AsSpan(0, n), q.AsSpan(0, n));
+            else
+                _dcBlocker.Reset();
 
             // Цифровой КИХ-фильтр по входу (как "Digital FIR LPF" в WinForms)
             if (_lpfEnabled)
@@ -2252,6 +2267,15 @@ namespace SdrWpf
             SMeter.Horizontal = _smHorizontal;
             SMeter.LabelsAbove = _smLabelsAbove;
             SMeter.Height = _smHorizontal ? 56 : 98;
+
+            // Подписи mV/dBm/Peak под S-метром — тем же размером, что и цифры шкалы S-метра
+            // (формулы совпадают с SMeterControl: DrawHorizontal / OnPaint).
+            double digitsSize = _smHorizontal
+                ? Math.Clamp(SMeter.Height * 0.29, 9.5, 13.0)
+                : Math.Clamp(SMeter.Height * 0.145, 10.5, 16.0);
+            if (LblSMeterS != null) LblSMeterS.FontSize = digitsSize;
+            if (LblSMeterDb != null) LblSMeterDb.FontSize = digitsSize;
+            if (LblSMeterPeak != null) LblSMeterPeak.FontSize = digitsSize;
         }
 
         private void LoadGraphColors()
@@ -2483,7 +2507,7 @@ namespace SdrWpf
             {
                 _spectrumBackColor = c;
                 Spectrum.BackgroundColor = c;
-            });
+            }, withStats: true);
 
             var bandEdgesItem = new MenuItem
             {
@@ -2594,8 +2618,10 @@ namespace SdrWpf
             menu.Items.Add(new Separator());
 
             var pointItem = MakePointInfoItem();
+            var statsItem = MakeGraphStatsItem(true);
             var largeItem = MakeLargeFontItem();
             menu.Items.Add(pointItem);
+            menu.Items.Add(statsItem);
             menu.Items.Add(largeItem);
 
             menu.Opened += (s, e) =>
@@ -2604,6 +2630,7 @@ namespace SdrWpf
                 UpdateColorSwatch(holdItem, _audioHoldColor);
                 UpdateColorSwatch(cwPitchItem, _audioCwPitchColor);
                 UpdateColorSwatch(backItem, _audioSpectrumBackColor);
+                statsItem.IsChecked = _audioSpectrumStats;
                 largeItem.IsChecked = GraphFonts.Large;
             };
 
@@ -2853,6 +2880,36 @@ namespace SdrWpf
             return item;
         }
 
+        // Галка «Вывод статистики» (текст в правом верхнем углу графика)
+        private MenuItem MakeGraphStatsItem(bool audio)
+        {
+            var item = new MenuItem
+            {
+                Header = Loc.Instance.Text("GraphStats"),
+                IsCheckable = true,
+                IsChecked = audio ? _audioSpectrumStats : _spectrumStats
+            };
+
+            item.Click += (s, e) =>
+            {
+                bool on = item.IsChecked;
+                if (audio)
+                {
+                    _audioSpectrumStats = on;
+                    AudioSpectrum.ShowInfo = on;
+                    IniFile.Set("UI", "AudioSpectrumStats", on ? 1 : 0);
+                }
+                else
+                {
+                    _spectrumStats = on;
+                    Spectrum.ShowInfo = on;
+                    IniFile.Set("UI", "SpectrumStats", on ? 1 : 0);
+                }
+            };
+
+            return item;
+        }
+
         private void InvalidateGraphs()
         {
             Spectrum.InvalidateVisual();
@@ -2963,6 +3020,12 @@ namespace SdrWpf
             BuildGraphMenus();
         }
 
+        private void ApplyGraphStats()
+        {
+            Spectrum.ShowInfo = _spectrumStats;
+            AudioSpectrum.ShowInfo = _audioSpectrumStats;
+        }
+
         private void ApplyPointInfo()
         {
             Spectrum.ShowPointInfo = _pointInfo;
@@ -2976,7 +3039,7 @@ namespace SdrWpf
 
         private ContextMenu MakeGraphMenu(string key, Func<SKColor> current, Action<SKColor> apply,
                                           string? backKey = null, Func<SKColor>? currentBack = null,
-                                          Action<SKColor>? applyBack = null)
+                                          Action<SKColor>? applyBack = null, bool withStats = false)
         {
             var menu = new ContextMenu();
             var colorItem = ColorMenuItem(Loc.Instance.Text("GraphColor"), current(),
@@ -2995,6 +3058,12 @@ namespace SdrWpf
 
             menu.Items.Add(new Separator());
             menu.Items.Add(MakePointInfoItem());
+            MenuItem? statsItem = null;
+            if (withStats)
+            {
+                statsItem = MakeGraphStatsItem(false);
+                menu.Items.Add(statsItem);
+            }
             var largeItem = MakeLargeFontItem();
             menu.Items.Add(largeItem);
 
@@ -3003,6 +3072,7 @@ namespace SdrWpf
             {
                 UpdateColorSwatch(colorItem, current());
                 if (backItem != null && currentBack != null) UpdateColorSwatch(backItem, currentBack());
+                if (statsItem != null) statsItem.IsChecked = _spectrumStats;
                 largeItem.IsChecked = GraphFonts.Large;
             };
 
@@ -6113,6 +6183,7 @@ namespace SdrWpf
             RunOnUi(StopAudioOutput);
 
             Volatile.Write(ref _tciIqRate, 0);
+            _dcBlocker.Reset();
             _tciClientError = "";
             _tciClientConnecting = false;
             UpdateTciClientStatus();
@@ -6129,6 +6200,7 @@ namespace SdrWpf
                 if (prev != rate)
                 {
                     Volatile.Write(ref _tciIqRate, rate);
+                    _dcBlocker.SetSampleRate(rate);
                     _demod.SetSampleRate(rate);
                     _demod.Reset();
 
@@ -6674,6 +6746,10 @@ namespace SdrWpf
             _smPeakHoldTicks = 0;
             _smRmsPeakLastTicks = 0;
             _smRmsPeakHoldTicks = 0;
+            _smAvgPowerSum = 0;
+            _smAvgSamples = 0;
+            _smAvgWindowTicks = 0;
+            _smAvgSync = true;
         }
 
         // Пик: держится, затем падает всё быстрее (ступени 1.5 → 5 → 12 → 25 → 50 дБ/с).
@@ -6743,10 +6819,34 @@ namespace SdrWpf
             if (LblSMeterS != null)
             {
                 string sp = ConvertToSMeter(peakForDisplay);
+                LblSMeterPeak.Text = $"{Loc.Instance.Text("Peak")} {sp}";
 
-                LblSMeterS.Text = FormatMv(levelDb).PadRight(8);
-                LblSMeterDb.Text = $"{levelDb,6:F1} dBm";
-                LblSMeterPeak.Text = $"{Loc.Instance.Text("Peak")} {sp.PadRight(5)}";
+                // mV/dBm: усредняем мощность за окно 0,5 с и обновляем подписи раз в 0,5 с.
+                long nowTicks = Stopwatch.GetTimestamp();
+                if (_smAvgWindowTicks == 0)
+                {
+                    _smAvgWindowTicks = nowTicks;
+                    _smAvgPowerSum = 0;
+                    _smAvgSamples = 0;
+                }
+
+                _smAvgPowerSum += Math.Pow(10.0, levelDb / 10.0);
+                _smAvgSamples++;
+
+                double elapsed = (nowTicks - _smAvgWindowTicks) / (double)Stopwatch.Frequency;
+                if (_smAvgSync || elapsed >= 0.5)
+                {
+                    double avgPower = _smAvgSamples > 0 ? _smAvgPowerSum / _smAvgSamples : 1e-30;
+                    float avgDb = (float)(10.0 * Math.Log10(Math.Max(avgPower, 1e-300)));
+
+                    LblSMeterS.Text = FormatMv(avgDb);
+                    LblSMeterDb.Text = $"{avgDb:F1} dBm";
+
+                    _smAvgSync = false;
+                    _smAvgPowerSum = 0;
+                    _smAvgSamples = 0;
+                    _smAvgWindowTicks = nowTicks;
+                }
             }
         }
 
@@ -7526,6 +7626,10 @@ namespace SdrWpf
             _specSmooth = Math.Clamp(IniFile.GetInt("Display", "SpectrumSmooth", 0), 0, 100);
             _iqFill = IniFile.GetInt("Display", "IqFill", 1) != 0;
             _pointInfo = IniFile.GetInt("UI", "PointInfo", 0) != 0;
+            _spectrumStats = IniFile.GetInt("UI", "SpectrumStats", 1) != 0;
+            _audioSpectrumStats = IniFile.GetInt("UI", "AudioSpectrumStats", 1) != 0;
+            if (Spectrum != null) Spectrum.ShowInfo = _spectrumStats;
+            if (AudioSpectrum != null) AudioSpectrum.ShowInfo = _audioSpectrumStats;
             _bandEdges = IniFile.GetInt("UI", "SpectrumBandEdges", 1) != 0;
             if (Spectrum != null) Spectrum.ShowDemodBandEdges = _bandEdges;
             int savedGridSec = IniFile.GetInt("UI", "WaterfallTimeGridSec", -1);
@@ -7761,6 +7865,8 @@ namespace SdrWpf
             IniFile.Set("UI", "AudioFill", _audioFill ? 1 : 0);
             IniFile.Set("UI", "AudioHold", _audioHoldEnabled ? 1 : 0);
             IniFile.Set("UI", "PointInfo", _pointInfo ? 1 : 0);
+            IniFile.Set("UI", "SpectrumStats", _spectrumStats ? 1 : 0);
+            IniFile.Set("UI", "AudioSpectrumStats", _audioSpectrumStats ? 1 : 0);
             IniFile.Set("UI", "SpectrumBandEdges", _bandEdges ? 1 : 0);
             IniFile.Set("UI", "WaterfallTimeGridSec", _wfTimeGridSec);
             IniFile.Set("UI", "ScopeTimeDiv", _scopeTime);
