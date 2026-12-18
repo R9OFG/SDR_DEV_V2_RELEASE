@@ -128,8 +128,28 @@
                             <RowDefinition Height="Auto"/>
                             <RowDefinition Height="*"/>
                         </Grid.RowDefinitions>
-                        <TextBlock Text="{Binding [Spectrum], Source={x:Static loc:Loc.Instance}}"
-                                   Style="{StaticResource SectionTitle}"/>
+                        <Grid Grid.Row="0" Margin="0,0,0,8">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto"/>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Grid.Column="0"
+                                       Text="{Binding [Spectrum], Source={x:Static loc:Loc.Instance}}"
+                                       Style="{StaticResource SectionTitle}" Margin="0"
+                                       VerticalAlignment="Center"/>
+                            <StackPanel Grid.Column="2" Orientation="Horizontal"
+                                        HorizontalAlignment="Right" VerticalAlignment="Center">
+                                <TextBlock x:Name="LblVolume" Style="{StaticResource Label}"
+                                           VerticalAlignment="Center" Margin="0,0,6,0"/>
+                                <Slider x:Name="SldVolume" Width="110" Minimum="0" Maximum="100" Value="50"
+                                        Margin="0" VerticalAlignment="Center"
+                                        ValueChanged="SldVolume_Changed"/>
+                                <CheckBox x:Name="ChkMute" Margin="10,0,0,0" VerticalAlignment="Center"
+                                          Content="{Binding [Mute], Source={x:Static loc:Loc.Instance}}"
+                                          Checked="ChkMute_Changed" Unchecked="ChkMute_Changed"/>
+                            </StackPanel>
+                        </Grid>
                         <controls:SpectrumControl x:Name="Spectrum" Grid.Row="1"/>
                     </Grid>
                 </Border>
@@ -309,13 +329,6 @@
                                     <TextBlock x:Name="LblSquelch" Style="{StaticResource Label}" Margin="0,4,0,0"/>
                                     <Slider x:Name="SldSquelch" Minimum="-80" Maximum="-10" Value="-40"
                                             ValueChanged="SldSquelch_Changed"/>
-
-                                    <TextBlock x:Name="LblVolume" Style="{StaticResource Label}" Margin="0,8,0,0"/>
-                                    <Slider x:Name="SldVolume" Minimum="0" Maximum="100" Value="50" ValueChanged="SldVolume_Changed"/>
-
-                                    <CheckBox x:Name="ChkMute" Margin="0,4,0,0"
-                                              Content="{Binding [Mute], Source={x:Static loc:Loc.Instance}}"
-                                              Checked="ChkMute_Changed" Unchecked="ChkMute_Changed"/>
                                 </StackPanel>
                             </Border>
 

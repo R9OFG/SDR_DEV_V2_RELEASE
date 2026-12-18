@@ -353,12 +353,13 @@ namespace SdrWpf
         private bool _smLabelsAbove;                                    // цифры над шкалой
         private bool _smHorizontal;                                     // горизонтальная шкала
         private bool _smModeRms;                                        // S-метр: PEAK/RMS
+        private bool _smPeakArrow;
         private bool _specFill = true;
         private int _specSmooth;
         private bool _iqFill = true;
         private bool _pointInfo;
         private bool _bandEdges = true;
-        private bool _wfTimeGrid = true;
+        private int _wfTimeGridSec = 5;
 
         // USB-аудио SDR: false = I/Q, true = Demod (уже демодулированный звук)
         private bool _sdrAudioDemod;
@@ -385,7 +386,12 @@ namespace SdrWpf
         private double _nnrStrength = 70;
         private float _smPeakDb = -127f;
         private float _smRmsPeakDb = -127f;
+        private long _smPeakLastTicks;
+        private long _smPeakHoldTicks;
+        private long _smRmsPeakLastTicks;
+        private long _smRmsPeakHoldTicks;
         private double _smCalDb;
+        private bool _smCalApplied = true;
         private DateTime _lastAutoNotch = DateTime.MinValue;
 
         public MainWindow()
@@ -1535,8 +1541,8 @@ namespace SdrWpf
 
         private static double AudioTimePerDivMs(double slider)
         {
-            // 0.1 мс/дел … 100 мс/дел (10 делений = до 1 с)
-            return 0.1 * Math.Pow(1000.0, Math.Clamp(slider, 0, 100) / 100.0);
+            // 0.1 мс/дел … 1 с/дел (10 делений = до 10 с)
+            return 0.1 * Math.Pow(10000.0, Math.Clamp(slider, 0, 100) / 100.0);
         }
 
         private static double AudioSensitivity(double slider)
@@ -1597,7 +1603,11 @@ namespace SdrWpf
             LblAudioSmooth.Text = $"{Loc.Instance.Text("SpecSmooth")}: {_audioSmooth}%";
 
             double t = AudioTimePerDivMs(_audioScopeTime);
-            string time = t < 1.0 ? $"{t * 1000.0:F0} µs/div" : $"{t:F2} ms/div";
+            string time = t < 1.0
+                ? $"{t * 1000.0:F0} µs/div"
+                : t < 1000.0
+                    ? $"{t:F2} ms/div"
+                    : $"{t / 1000.0:F2} s/div";
             LblAudioScopeTime.Text = $"{Loc.Instance.Text("ScopeTime")}: {time}";
 
             double s = AudioSensitivity(_audioScopeSens);
@@ -2229,6 +2239,7 @@ namespace SdrWpf
                 SMeter.NeedleColor = _smNeedleColor;
                 SMeter.ArrowColor = _smArrowColor;
                 SMeter.PeakColor = _smPeakColor;
+                SMeter.PeakArrow = _smPeakArrow;
                 SMeter.DigitsColor = _smDigitsColor;
                 ApplySMeterLayout();
             }
@@ -2688,6 +2699,20 @@ namespace SdrWpf
                     if (SMeter != null) SMeter.DigitsColor = c;
                 }));
 
+            var peakArrowItem = new MenuItem
+            {
+                Header = Loc.Instance.Text("SMeterPeakArrow"),
+                IsCheckable = true,
+                IsChecked = _smPeakArrow
+            };
+
+            peakArrowItem.Click += (s, e) =>
+            {
+                _smPeakArrow = peakArrowItem.IsChecked;
+                IniFile.Set("UI", "SMeterPeakArrow", _smPeakArrow ? 1 : 0);
+                if (SMeter != null) SMeter.PeakArrow = _smPeakArrow;
+            };
+
             var labelsItem = new MenuItem
             {
                 Header = Loc.Instance.Text("SMeterLabelsAbove"),
@@ -2739,6 +2764,7 @@ namespace SdrWpf
             menu.Items.Add(new Separator());
             menu.Items.Add(calItem);
             menu.Items.Add(new Separator());
+            menu.Items.Add(peakArrowItem);
             menu.Items.Add(labelsItem);
             menu.Items.Add(horizItem);
 
@@ -2756,6 +2782,7 @@ namespace SdrWpf
                 UpdateColorSwatch(arrowItem, _smArrowColor);
                 UpdateColorSwatch(peakItem, _smPeakColor);
                 UpdateColorSwatch(digitsItem, _smDigitsColor);
+                peakArrowItem.IsChecked = _smPeakArrow;
                 labelsItem.IsChecked = _smLabelsAbove;
                 horizItem.IsChecked = _smHorizontal;
             };
@@ -2872,18 +2899,34 @@ namespace SdrWpf
             var menu = new ContextMenu();
             var largeItem = MakeLargeFontItem();
 
-            var timeGridItem = new MenuItem
+            int[] gridSteps = { 0, 1, 5, 15, 30, 45, 60 };
+            var timeGridMenu = new MenuItem
             {
                 Header = Loc.Instance.Text("WfTimeGrid"),
-                IsCheckable = true,
-                IsChecked = _wfTimeGrid,
             };
-            timeGridItem.Click += (s, e) =>
+            var timeGridItems = new List<(MenuItem Item, int Sec)>();
+            foreach (int stepSec in gridSteps)
             {
-                _wfTimeGrid = timeGridItem.IsChecked;
-                Waterfall.ShowTimeGrid = _wfTimeGrid;
-                IniFile.Set("UI", "WaterfallTimeGrid", _wfTimeGrid ? 1 : 0);
-            };
+                int sec = stepSec;
+                string header = sec == 0
+                    ? Loc.Instance.Text("WfGridOff")
+                    : $"{sec} {Loc.Instance.Text("SecLong")}";
+                var optionItem = new MenuItem
+                {
+                    Header = header,
+                    IsCheckable = true,
+                };
+                optionItem.Click += (s, e) =>
+                {
+                    _wfTimeGridSec = sec;
+                    Waterfall.TimeGridSeconds = sec;
+                    IniFile.Set("UI", "WaterfallTimeGridSec", sec);
+                    foreach (var (item, itemSec) in timeGridItems)
+                        item.IsChecked = itemSec == _wfTimeGridSec;
+                };
+                timeGridItems.Add((optionItem, sec));
+                timeGridMenu.Items.Add(optionItem);
+            }
 
             var cursorColorItem = ColorMenuItem(Loc.Instance.Text("WfCursorColor"), _wfCursorColor,
                 (s, e) => PickColor("Spectrum", SkinKey("WaterfallCursorColor"), _wfCursorColor, c =>
@@ -2897,13 +2940,14 @@ namespace SdrWpf
             menu.Items.Add(new Separator());
             menu.Items.Add(cursorColorItem);
             menu.Items.Add(new Separator());
-            menu.Items.Add(timeGridItem);
+            menu.Items.Add(timeGridMenu);
 
             menu.Opened += (s, e) =>
             {
                 largeItem.IsChecked = GraphFonts.Large;
                 UpdateColorSwatch(cursorColorItem, _wfCursorColor);
-                timeGridItem.IsChecked = _wfTimeGrid;
+                foreach (var (item, itemSec) in timeGridItems)
+                    item.IsChecked = itemSec == _wfTimeGridSec;
             };
 
             return menu;
@@ -6520,8 +6564,16 @@ namespace SdrWpf
                 IsMoveToPointEnabled = false,
             };
 
+            var calApplyCheck = new CheckBox
+            {
+                Content = Loc.Instance.Text("SMeterCalApply"),
+                IsChecked = _smCalApplied,
+                Margin = new Thickness(0, 12, 0, 0),
+            };
+
             root.Children.Add(calLabel);
             root.Children.Add(calSlider);
+            root.Children.Add(calApplyCheck);
 
             void UpdateCalLabel()
             {
@@ -6531,10 +6583,22 @@ namespace SdrWpf
             calSlider.ValueChanged += (_, e) =>
             {
                 _smCalDb = Math.Clamp(e.NewValue, -30.0, 30.0);
-                _smPeakDb = -127f;
-                _smRmsPeakDb = -127f;
+                ResetSMeterPeaks();
                 IniFile.Set("UI", "SMeterCalDb", _smCalDb);
                 UpdateCalLabel();
+            };
+
+            calApplyCheck.Checked += (_, _) =>
+            {
+                _smCalApplied = true;
+                ResetSMeterPeaks();
+                IniFile.Set("UI", "SMeterCalApplied", 1);
+            };
+            calApplyCheck.Unchecked += (_, _) =>
+            {
+                _smCalApplied = false;
+                ResetSMeterPeaks();
+                IniFile.Set("UI", "SMeterCalApplied", 0);
             };
 
             void OnCalWheel(object sender, MouseWheelEventArgs e)
@@ -6585,6 +6649,49 @@ namespace SdrWpf
             win.ShowDialog();
         }
 
+        private void ResetSMeterPeaks()
+        {
+            _smPeakDb = -127f;
+            _smRmsPeakDb = -127f;
+            _smPeakLastTicks = 0;
+            _smPeakHoldTicks = 0;
+            _smRmsPeakLastTicks = 0;
+            _smRmsPeakHoldTicks = 0;
+        }
+
+        // Пик: держится, затем падает всё быстрее (ступени 1.5 → 5 → 12 → 25 → 50 дБ/с).
+        private static float UpdatePeakTracker(float peakDb, ref long lastTicks, ref long holdTicks,
+                                               float targetDb)
+        {
+            long now = Environment.TickCount64;
+            float target = Math.Clamp(targetDb, -127f, -13f);
+
+            if (target >= peakDb || peakDb <= -127f)
+            {
+                lastTicks = now;
+                holdTicks = now;
+                return target;
+            }
+
+            double dt = lastTicks == 0
+                ? 0.0
+                : Math.Clamp((now - lastTicks) / 1000.0, 0.0, 0.2);
+            lastTicks = now;
+            if (dt <= 0.0) return peakDb;
+
+            double age = holdTicks == 0 ? 0.0 : Math.Max(0.0, (now - holdTicks) / 1000.0);
+            double rate = age < 0.5 ? 1.5
+                        : age < 1.0 ? 5.0
+                        : age < 1.5 ? 12.0
+                        : age < 2.0 ? 25.0
+                        : 50.0;
+
+            float next = peakDb - (float)(rate * dt);
+            if (next <= target)
+                return target;
+            return Math.Clamp(next, -127f, -13f);
+        }
+
         // S-метр (S9 = -73 dBm, 6 дБ на балл) — как в WinForms
         private void UpdateSMeter(float levelDb, float peakDb)
         {
@@ -6592,19 +6699,24 @@ namespace SdrWpf
             if (float.IsNaN(levelDb) || float.IsInfinity(levelDb)) levelDb = -127f;
             if (float.IsNaN(peakDb) || float.IsInfinity(peakDb)) peakDb = levelDb;
 
-            levelDb += (float)_smCalDb;
-            peakDb += (float)_smCalDb;
+            if (_smCalApplied)
+            {
+                levelDb += (float)_smCalDb;
+                peakDb += (float)_smCalDb;
+            }
 
             float peakForDisplay;
             if (_smModeRms)
             {
                 // В RMS-режиме «пик» — это пик RMS-уровня, а не мгновенный пик.
-                _smRmsPeakDb = Math.Clamp(Math.Max(levelDb, _smRmsPeakDb - 0.15f), -127f, -13f);
+                _smRmsPeakDb = UpdatePeakTracker(_smRmsPeakDb, ref _smRmsPeakLastTicks,
+                                                 ref _smRmsPeakHoldTicks, levelDb);
                 peakForDisplay = _smRmsPeakDb;
             }
             else
             {
-                _smPeakDb = Math.Clamp(Math.Max(peakDb, _smPeakDb - 0.15f), -127f, -13f);
+                _smPeakDb = UpdatePeakTracker(_smPeakDb, ref _smPeakLastTicks,
+                                              ref _smPeakHoldTicks, peakDb);
                 peakForDisplay = _smPeakDb;
             }
 
@@ -6624,8 +6736,7 @@ namespace SdrWpf
         private void BtnSMeterMode_Click(object sender, RoutedEventArgs e)
         {
             _smModeRms = !_smModeRms;
-            _smPeakDb = -127f;
-            _smRmsPeakDb = -127f;
+            ResetSMeterPeaks();
             IniFile.Set("UI", "SMeterModeRms", _smModeRms ? 1 : 0);
             UpdateSMeterModeButton();
         }
@@ -7400,12 +7511,19 @@ namespace SdrWpf
             _pointInfo = IniFile.GetInt("UI", "PointInfo", 0) != 0;
             _bandEdges = IniFile.GetInt("UI", "SpectrumBandEdges", 1) != 0;
             if (Spectrum != null) Spectrum.ShowDemodBandEdges = _bandEdges;
-            _wfTimeGrid = IniFile.GetInt("UI", "WaterfallTimeGrid", 1) != 0;
-            if (Waterfall != null) Waterfall.ShowTimeGrid = _wfTimeGrid;
+            int savedGridSec = IniFile.GetInt("UI", "WaterfallTimeGridSec", -1);
+            if (savedGridSec < 0)
+                savedGridSec = IniFile.GetInt("UI", "WaterfallTimeGrid", 1) != 0 ? 5 : 0;
+            if (Array.IndexOf(new[] { 0, 1, 5, 15, 30, 45, 60 }, savedGridSec) < 0)
+                savedGridSec = 5;
+            _wfTimeGridSec = savedGridSec;
+            if (Waterfall != null) Waterfall.TimeGridSeconds = _wfTimeGridSec;
             _smLabelsAbove = IniFile.GetInt("UI", "SMeterLabelsAbove", 0) != 0;
             _smHorizontal = IniFile.GetInt("UI", "SMeterHorizontal", 0) != 0;
             _smModeRms = IniFile.GetInt("UI", "SMeterModeRms", 0) != 0;
+            _smPeakArrow = IniFile.GetInt("UI", "SMeterPeakArrow", 0) != 0;
             _smCalDb = Math.Clamp(IniFile.GetDouble("UI", "SMeterCalDb", 0), -30.0, 30.0);
+            _smCalApplied = IniFile.GetInt("UI", "SMeterCalApplied", 1) != 0;
             LoadBwPresetAssignments();
             GraphFonts.Large = IniFile.GetInt("UI", "GraphLargeFont", 0) != 0;
 
@@ -7627,7 +7745,7 @@ namespace SdrWpf
             IniFile.Set("UI", "AudioHold", _audioHoldEnabled ? 1 : 0);
             IniFile.Set("UI", "PointInfo", _pointInfo ? 1 : 0);
             IniFile.Set("UI", "SpectrumBandEdges", _bandEdges ? 1 : 0);
-            IniFile.Set("UI", "WaterfallTimeGrid", _wfTimeGrid ? 1 : 0);
+            IniFile.Set("UI", "WaterfallTimeGridSec", _wfTimeGridSec);
             IniFile.Set("UI", "ScopeTimeDiv", _scopeTime);
             IniFile.Set("UI", "ScopeSens", _scopeSens);
             IniFile.Set("UI", "ScopeAuto", _scopeAuto ? 1 : 0);

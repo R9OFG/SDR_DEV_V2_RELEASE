@@ -46,6 +46,7 @@ namespace SdrWpf.Controls
         private SKColor _hi4Color = new(0xFF, 0x3B, 0x30);  // от S9+30
         private SKColor _dimColor = new(0x18, 0x1E, 0x26);  // незажжённые сегменты
         private SKColor _peakColor = new(0xFF, 0xC1, 0x3A); // риска пика
+        private bool _peakArrow;
         private SKColor _needleColor = new(0xFF, 0x6B, 0x5A); // стрелка
         private SKColor _arrowColor = new(0xFF, 0x6B, 0x5A);  // стрелка дугового S-метра
         private SKColor _digitsColor = new(0xC8, 0xD0, 0xDD); // цвет цифр шкалы
@@ -132,6 +133,13 @@ namespace SdrWpf.Controls
         {
             get => _peakColor;
             set { if (_peakColor != value) { _peakColor = value; InvalidateVisual(); } }
+        }
+
+        /// <summary>Пик рисовать стрелкой (как текущий уровень), а не риской.</summary>
+        public bool PeakArrow
+        {
+            get => _peakArrow;
+            set { if (_peakArrow != value) { _peakArrow = value; InvalidateVisual(); } }
         }
 
         public SKColor NeedleColor
@@ -251,7 +259,7 @@ namespace SdrWpf.Controls
 
             using var tickPaint = new SKPaint
             {
-                StrokeWidth = 1.1f,
+                StrokeWidth = 2.5f,
                 IsAntialias = true,
                 Style = SKPaintStyle.Stroke,
                 StrokeCap = SKStrokeCap.Round
@@ -386,7 +394,7 @@ namespace SdrWpf.Controls
             using var tickPaint = new SKPaint
             {
                 Color = _digitsColor,
-                StrokeWidth = 1.1f,
+                StrokeWidth = 2.5f,
                 IsAntialias = true,
                 Style = SKPaintStyle.Stroke,
                 StrokeCap = SKStrokeCap.Round
@@ -478,47 +486,60 @@ namespace SdrWpf.Controls
             canvas.DrawText("dB", rightEnd.X + 11f, rightEnd.Y + textSize * 0.35f, textPaint);
             textPaint.TextAlign = SKTextAlign.Center;
 
-            // ---- Маркер пика (риска) ----
+            // ---- Маркер пика: риска или стрелка (как у текущего уровня) ----
             if (_peakDb > MinDb + 0.5f)
             {
                 float tp = DbToT(_peakDb);
-                var p1 = PointAt(cx, cy, r + arcThickness * 1.15f, tp);
-                var p2 = PointAt(cx, cy, r - arcThickness * 0.95f, tp);
-
-                using var peakPaint = new SKPaint
+                if (_peakArrow)
                 {
-                    Color = _peakColor,
-                    StrokeWidth = 2.2f,
-                    IsAntialias = true,
-                    StrokeCap = SKStrokeCap.Round
-                };
-                canvas.DrawLine(p1, p2, peakPaint);
-            }
-
-            // ---- Стрелка текущего уровня: радиально от центра дуги,
-            // в окне появляется с нижнего края и смотрит точно по риске ----
-            {
-                var tip = PointAt(cx, cy, r + arcThickness * 0.55f, tLevel);
-
-                float startX = cx;
-                float startY = cy;
-                float dy = tip.Y - cy;
-                if (cy > h && MathF.Abs(dy) > 0.001f)
-                {
-                    float u = (h + 1f - cy) / dy;
-                    startX = cx + (tip.X - cx) * u;
-                    startY = h + 1f;
+                    DrawArcNeedle(canvas, cx, cy, r, h, arcThickness, tp, _peakColor);
                 }
-
-                using var needle = new SKPaint
+                else
                 {
-                    Color = _arrowColor,
-                    StrokeWidth = 2.2f,
-                    IsAntialias = true,
-                    StrokeCap = SKStrokeCap.Round
-                };
-                canvas.DrawLine(startX, startY, tip.X, tip.Y, needle);
+                    var p1 = PointAt(cx, cy, r + arcThickness * 1.15f, tp);
+                    var p2 = PointAt(cx, cy, r - arcThickness * 0.95f, tp);
+
+                    using var peakPaint = new SKPaint
+                    {
+                        Color = _peakColor,
+                        StrokeWidth = 2.2f,
+                        IsAntialias = true,
+                        StrokeCap = SKStrokeCap.Round
+                    };
+                    canvas.DrawLine(p1, p2, peakPaint);
+                }
             }
+
+            // ---- Стрелка текущего уровня ----
+            DrawArcNeedle(canvas, cx, cy, r, h, arcThickness, tLevel, _arrowColor);
+        }
+
+        // Стрелка-указатель дугового S-метра: радиально от центра дуги,
+        // появляется из нижнего края окна и смотрит точно по риске.
+        private static void DrawArcNeedle(SKCanvas canvas, float cx, float cy, float r, float h,
+                                          float arcThickness, float t, SKColor color)
+        {
+            t = Math.Clamp(t, 0f, 1f);
+            var tip = PointAt(cx, cy, r + arcThickness * 0.55f, t);
+
+            float startX = cx;
+            float startY = cy;
+            float dy = tip.Y - cy;
+            if (cy > h && MathF.Abs(dy) > 0.001f)
+            {
+                float u = (h + 1f - cy) / dy;
+                startX = cx + (tip.X - cx) * u;
+                startY = h + 1f;
+            }
+
+            using var needle = new SKPaint
+            {
+                Color = color,
+                StrokeWidth = 2.2f,
+                IsAntialias = true,
+                StrokeCap = SKStrokeCap.Round
+            };
+            canvas.DrawLine(startX, startY, tip.X, tip.Y, needle);
         }
 
         private static void DrawTick(SKCanvas canvas, float cx, float cy,
