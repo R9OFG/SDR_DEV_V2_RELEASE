@@ -99,8 +99,11 @@ namespace SdrWpf.Controls
             }
         }
 
-        // Перетаскивание краёв полосы пропускания аудио-спектра
-        private int _dragEdge; // 0 — нет, 1 — нижняя, 2 — верхняя
+        // Перетаскивание полосы пропускания аудио-спектра:
+        // 0 — нет, 1 — нижняя граница, 2 — верхняя граница, 3 — вся полоса
+        private int _dragEdge;
+        private double _dragGrabOffsetHz;
+        private double _dragWidthHz;
         public event Action<double, double>? AudioPassbandDragged;
 
         private static readonly SKTypeface MonoTypeface =
@@ -182,6 +185,7 @@ namespace SdrWpf.Controls
 
             if (Math.Abs(x - x1) <= hit) return 1;
             if (Math.Abs(x - x2) <= hit) return 2;
+            if (x > x1 && x < x2) return 3;
             return 0;
         }
 
@@ -198,7 +202,7 @@ namespace SdrWpf.Controls
             _hasMouse = true;
 
             int edge = _dragEdge != 0 ? _dragEdge : HitTestAudioPassbandEdge(_mouseX);
-            Cursor = edge != 0 ? Cursors.SizeWE : Cursors.Arrow;
+            Cursor = edge is 1 or 2 ? Cursors.SizeWE : edge == 3 ? Cursors.SizeAll : Cursors.Arrow;
 
             if (_dragEdge != 0)
             {
@@ -230,10 +234,19 @@ namespace SdrWpf.Controls
                             double lo = Math.Clamp(hz, 0.0, Math.Max(0.0, _audioPassHi - 50.0));
                             _audioPassLo = lo;
                         }
-                        else
+                        else if (_dragEdge == 2)
                         {
                             double hi = Math.Clamp(hz, Math.Min(maxFreq, _audioPassLo + 50.0), maxFreq);
                             _audioPassHi = hi;
+                        }
+                        else
+                        {
+                            // Смещение всей полосы с сохранением ширины
+                            double width = _dragWidthHz > 0 ? _dragWidthHz : _audioPassHi - _audioPassLo;
+                            double maxLo = Math.Max(0.0, maxFreq - width);
+                            double lo = Math.Clamp(hz - _dragGrabOffsetHz, 0.0, maxLo);
+                            _audioPassLo = lo;
+                            _audioPassHi = Math.Min(maxFreq, lo + width);
                         }
                         AudioPassbandDragged?.Invoke(_audioPassLo, _audioPassHi);
                         InvalidateVisual();
@@ -992,12 +1005,28 @@ namespace SdrWpf.Controls
                 if (dataLeft > _lastPixelWidth * 0.45f) dataLeft = _lastPixelWidth * 0.45f;
             }
 
-            // Перетаскивание краёв полосы аудио-спектра
+            // Перетаскивание полосы пропускания аудио-спектра:
+            // края меняют границу, внутри полосы — смещается вся полоса
             int hitEdge = HitTestAudioPassbandEdge((float)x);
             if (hitEdge != 0)
             {
                 _dragEdge = hitEdge;
-                Cursor = Cursors.SizeWE;
+                if (hitEdge == 3)
+                {
+                    double maxFreq = _maxFrequencyHz > 0
+                        ? Math.Min(_maxFrequencyHz, fs / 2.0)
+                        : fs / 2.0;
+                    double span = Math.Max(1.0, _lastPixelWidth - dataLeft);
+                    double hzAtX = (x - dataLeft) / span * maxFreq;
+
+                    _dragGrabOffsetHz = hzAtX - _audioPassLo;
+                    _dragWidthHz = _audioPassHi - _audioPassLo;
+                    Cursor = Cursors.SizeAll;
+                }
+                else
+                {
+                    Cursor = Cursors.SizeWE;
+                }
                 CaptureMouse();
                 e.Handled = true;
                 return;

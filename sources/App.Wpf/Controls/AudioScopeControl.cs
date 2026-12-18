@@ -21,7 +21,7 @@ namespace SdrWpf.Controls
     /// </summary>
     public class AudioScopeControl : SKElement
     {
-        private const int BufferSize = 131072; // до ~1 с при 96 кГц / ~2,7 с при 48 кГц
+        private const int BufferSize = 2_097_152; // до ~10 с при 192 кГц / ~21 с при 96 кГц
 
         private readonly float[] _buf = new float[BufferSize];
         private readonly float[] _view = new float[BufferSize];
@@ -129,7 +129,7 @@ namespace SdrWpf.Controls
             get => _timePerDivMs;
             set
             {
-                double v = Math.Clamp(value, 0.05, 100.0);
+                double v = Math.Clamp(value, 0.05, 1000.0);
                 if (Math.Abs(_timePerDivMs - v) < 0.0001) return;
                 _timePerDivMs = v;
                 InvalidateVisual();
@@ -183,6 +183,30 @@ namespace SdrWpf.Controls
                 _writePos = 0;
             }
             InvalidateVisual();
+        }
+
+        private void ColumnRange(int px, int w, int visible, float mean, float gain,
+                                 float half, float h, out float yTop, out float yBot)
+        {
+            int i0 = (int)((long)px * visible / w);
+            int i1 = (int)((long)(px + 1) * visible / w);
+            if (i1 <= i0) i1 = i0 + 1;
+            if (i1 > visible) i1 = visible;
+
+            float mn = float.MaxValue, mx = float.MinValue;
+            for (int i = i0; i < i1; i++)
+            {
+                float v = _view[i] - mean;
+                if (v < mn) mn = v;
+                if (v > mx) mx = v;
+            }
+            if (mx < mn) mx = mn = 0f;
+
+            yTop = half - mx * gain * half;
+            yBot = half - mn * gain * half;
+            if (yTop < 0) yTop = 0; else if (yTop > h - 1) yTop = h - 1;
+            if (yBot < 0) yBot = 0; else if (yBot > h - 1) yBot = h - 1;
+            if (yBot - yTop < 1f) yBot = Math.Min(h, yTop + 1f);
         }
 
         private void OnPaint(object? sender, SKPaintSurfaceEventArgs e)
@@ -259,18 +283,6 @@ namespace SdrWpf.Controls
             }
             canvas.DrawLine(0, h / 2f, w, h / 2f, centerPaint);
 
-            using var path = new SKPath();
-            for (int i = 0; i < visible; i++)
-            {
-                float x = w * i / (visible - 1f);
-                float y = h / 2f - (_view[i] - mean) * gain * (h / 2f);
-                if (y < 0) y = 0;
-                else if (y > h - 1) y = h - 1;
-
-                if (i == 0) path.MoveTo(x, y);
-                else path.LineTo(x, y);
-            }
-
             using var wavePaint = new SKPaint
             {
                 Color = _waveColor,
@@ -278,11 +290,59 @@ namespace SdrWpf.Controls
                 IsAntialias = true,
                 Style = SKPaintStyle.Stroke
             };
-            canvas.DrawPath(path, wavePaint);
+
+            if (visible <= Math.Max(w * 64, 120_000))
+            {
+                // Обычная развёртка: точная кривая по всем отсчётам
+                using var path = new SKPath();
+                for (int i = 0; i < visible; i++)
+                {
+                    float x = w * i / (visible - 1f);
+                    float y = h / 2f - (_view[i] - mean) * gain * (h / 2f);
+                    if (y < 0) y = 0;
+                    else if (y > h - 1) y = h - 1;
+
+                    if (i == 0) path.MoveTo(x, y);
+                    else path.LineTo(x, y);
+                }
+                canvas.DrawPath(path, wavePaint);
+            }
+            else
+            {
+                // Очень длинная развёртка: непрерывная огибающая min…max
+                // по пиксельным колонкам (без разрывов и «пунктира»).
+                float half = h / 2f;
+                using var envPath = new SKPath();
+                bool started = false;
+
+                for (int px = 0; px < w; px++)
+                {
+                    ColumnRange(px, w, visible, mean, gain, half, h, out float yTop, out _);
+                    float x = px + 0.5f;
+                    if (!started) { envPath.MoveTo(x, yTop); started = true; }
+                    else envPath.LineTo(x, yTop);
+                }
+                for (int px = w - 1; px >= 0; px--)
+                {
+                    ColumnRange(px, w, visible, mean, gain, half, h, out _, out float yBot);
+                    envPath.LineTo(px + 0.5f, yBot);
+                }
+                if (started) envPath.Close();
+
+                using var densePaint = new SKPaint
+                {
+                    Color = _waveColor,
+                    IsAntialias = true,
+                    Style = SKPaintStyle.Fill
+                };
+                if (started) canvas.DrawPath(envPath, densePaint);
+            }
 
             string time = _timePerDivMs < 1.0
                 ? $"{_timePerDivMs * 1000.0:F0} µs/div"
-                : $"{_timePerDivMs:F2} ms/div";
+                : _timePerDivMs < 1000.0
+                    ? $"{_timePerDivMs:F2} ms/div"
+                    : $"{_timePerDivMs / 1000.0:F2} s/div";
             canvas.DrawText(time, 6, h - 6, textPaint);
 
             // ---- Инфо под курсором (Mouse Point Info) ----

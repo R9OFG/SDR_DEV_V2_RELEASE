@@ -52,7 +52,7 @@ namespace SdrWpf.Controls
         public event Action<double>? FrequencyPicked;
 
         private bool _showPointInfo;
-        private bool _showTimeGrid = true;
+        private int _timeGridSeconds = 5;
         private SKColor _cursorColor = new SKColor(0x35, 0xD0, 0xA5);
         private bool _hasMouse;
         private float _mouseX;
@@ -97,13 +97,15 @@ namespace SdrWpf.Controls
             }
         }
 
-        public bool ShowTimeGrid
+        /// <summary>Шаг временной сетки в секундах; 0 — без сетки.</summary>
+        public int TimeGridSeconds
         {
-            get => _showTimeGrid;
+            get => _timeGridSeconds;
             set
             {
-                if (_showTimeGrid == value) return;
-                _showTimeGrid = value;
+                int v = Math.Clamp(value, 0, 60);
+                if (_timeGridSeconds == v) return;
+                _timeGridSeconds = v;
                 InvalidateVisual();
             }
         }
@@ -138,7 +140,7 @@ namespace SdrWpf.Controls
                 // Промежуточные кадры нужны при медленной истории
                 // и для плавного движения временной сетки.
                 double interval = _historySeconds * 1000.0 / Math.Max(1, _rows);
-                if (_showTimeGrid || interval > 40.0) InvalidateVisual();
+                if (_timeGridSeconds > 0 || interval > 40.0) InvalidateVisual();
             };
             _animTimer.Start();
         }
@@ -344,7 +346,7 @@ namespace SdrWpf.Controls
                 canvas.DrawBitmap(_bitmap, srcBottom, dstBottom, paint);
             }
 
-            if (_showTimeGrid)
+            if (_timeGridSeconds > 0)
                 DrawTimeGrid(canvas, e.Info.Width, e.Info.Height, dataLeft);
             DrawTimeAxis(canvas, e.Info.Width, e.Info.Height, dataLeft);
 
@@ -376,14 +378,14 @@ namespace SdrWpf.Controls
             return frac * _historySeconds;
         }
 
-        // Горизонтальная сетка времени с шагом 1 с, привязанная к секундам
-        // текущего времени (00, 01, 02, …): движется вместе с водопадом.
+        // Горизонтальная сетка времени с выбранным шагом (5/15/30/45/60 с),
+        // привязанная к секундам текущего времени; движется вместе с водопадом.
         private void DrawTimeGrid(SKCanvas canvas, int w, int h, float dataLeft)
         {
-            if (dataLeft < 8f || h < 24 || w <= dataLeft) return;
+            if (_timeGridSeconds <= 0 || dataLeft < 8f || h < 24 || w <= dataLeft) return;
 
             double span = Math.Max(0.1, _historySeconds);
-            const double step = 1.0;
+            double step = _timeGridSeconds;
 
             double nowSec = DateTime.Now.TimeOfDay.TotalSeconds;
             double oldestSec = nowSec - span;
