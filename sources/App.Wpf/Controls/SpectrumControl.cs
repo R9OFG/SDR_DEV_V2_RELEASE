@@ -33,6 +33,7 @@ namespace SdrWpf.Controls
         private double _maxFrequencyHz;
         private bool _showAudioPassband;
         private bool _audioPassbandInteractive = true;
+        private bool _audioPassbandMovable = true;
         private double _audioPassLo;
         private double _audioPassHi;
         private bool _showCwPitchLine;
@@ -173,17 +174,18 @@ namespace SdrWpf.Controls
         }
 
         // Попадание курсора на край полосы пропускания аудио-спектра:
-        // 0 — нет, 1 — нижний край, 2 — верхний край.
+        // 0 — нет, 1 — нижний/левый край, 2 — верхний/правый край, 3 — внутри (перемещение).
         private int HitTestAudioPassbandEdge(float x)
         {
             if (!_showAudioPassband || !_audioPassbandInteractive) return 0;
 
             double fs;
-            bool centerZero, logAxis;
+            bool centerZero, centerSymmetric, logAxis;
             lock (_sync)
             {
                 fs = _sampleRate;
                 centerZero = _centerZero;
+                centerSymmetric = _centerSymmetric;
                 logAxis = _logAxis;
             }
 
@@ -194,13 +196,28 @@ namespace SdrWpf.Controls
             float span = _lastPixelWidth - dataLeft;
             if (maxFreq <= 1.0 || span <= 1f) return 0;
 
+            const float hit = 8f;
+
+            if (centerSymmetric)
+            {
+                // Зеркальный спектр (AM): только внешние края ±hi, перемещения всей полосы нет
+                if (_audioPassLo > 0.001) return 0;
+
+                float centerX = dataLeft + span * 0.5f;
+                float half = span * 0.5f;
+                float xL = centerX - (float)(_audioPassHi / maxFreq * half);
+                float xR = centerX + (float)(_audioPassHi / maxFreq * half);
+                if (Math.Abs(x - xL) <= hit) return 1;
+                if (Math.Abs(x - xR) <= hit) return 2;
+                return 0;
+            }
+
             float x1 = dataLeft + (float)(_audioPassLo / maxFreq * span);
             float x2 = dataLeft + (float)(_audioPassHi / maxFreq * span);
-            const float hit = 8f;
 
             if (Math.Abs(x - x1) <= hit) return 1;
             if (Math.Abs(x - x2) <= hit) return 2;
-            if (x > x1 && x < x2) return 3;
+            if (_audioPassbandMovable && x > x1 && x < x2) return 3;
             return 0;
         }
 
@@ -229,11 +246,12 @@ namespace SdrWpf.Controls
                 else
                 {
                     double fs;
-                    bool centerZero, logAxis;
+                    bool centerZero, centerSymmetric, logAxis;
                     lock (_sync)
                     {
                         fs = _sampleRate;
                         centerZero = _centerZero;
+                        centerSymmetric = _centerSymmetric;
                         logAxis = _logAxis;
                     }
 
@@ -243,25 +261,39 @@ namespace SdrWpf.Controls
                         maxFreq > 1.0 && _lastPixelWidth - dataLeft > 1f)
                     {
                         double x = _mouseX;
-                        double hz = (x - dataLeft) / (_lastPixelWidth - dataLeft) * maxFreq;
-                        if (_dragEdge == 1)
+                        double span = _lastPixelWidth - dataLeft;
+
+                        if (centerSymmetric && (_dragEdge == 1 || _dragEdge == 2))
                         {
-                            double lo = Math.Clamp(hz, 0.0, Math.Max(0.0, _audioPassHi - 50.0));
-                            _audioPassLo = lo;
+                            // AM: тянем любой из зеркальных краёв ±hi — меняем верхнюю
+                            // границу аудио-полосы (нижняя остаётся 0), полоса симметрична.
+                            double pos = (x - dataLeft) / span - 0.5;
+                            double hz = Math.Abs(pos) * 2.0 * maxFreq;
+                            _audioPassLo = 0.0;
+                            _audioPassHi = Math.Clamp(hz, 0.0, maxFreq);
                         }
-                        else if (_dragEdge == 2)
+                        else if (!centerSymmetric)
                         {
-                            double hi = Math.Clamp(hz, Math.Min(maxFreq, _audioPassLo + 50.0), maxFreq);
-                            _audioPassHi = hi;
-                        }
-                        else
-                        {
-                            // Смещение всей полосы с сохранением ширины
-                            double width = _dragWidthHz > 0 ? _dragWidthHz : _audioPassHi - _audioPassLo;
-                            double maxLo = Math.Max(0.0, maxFreq - width);
-                            double lo = Math.Clamp(hz - _dragGrabOffsetHz, 0.0, maxLo);
-                            _audioPassLo = lo;
-                            _audioPassHi = Math.Min(maxFreq, lo + width);
+                            double hz = (x - dataLeft) / span * maxFreq;
+                            if (_dragEdge == 1)
+                            {
+                                double lo = Math.Clamp(hz, 0.0, Math.Max(0.0, _audioPassHi - 50.0));
+                                _audioPassLo = lo;
+                            }
+                            else if (_dragEdge == 2)
+                            {
+                                double hi = Math.Clamp(hz, Math.Min(maxFreq, _audioPassLo + 50.0), maxFreq);
+                                _audioPassHi = hi;
+                            }
+                            else if (_audioPassbandMovable)
+                            {
+                                // Смещение всей полосы с сохранением ширины
+                                double width = _dragWidthHz > 0 ? _dragWidthHz : _audioPassHi - _audioPassLo;
+                                double maxLo = Math.Max(0.0, maxFreq - width);
+                                double lo = Math.Clamp(hz - _dragGrabOffsetHz, 0.0, maxLo);
+                                _audioPassLo = lo;
+                                _audioPassHi = Math.Min(maxFreq, lo + width);
+                            }
                         }
                         AudioPassbandDragged?.Invoke(_audioPassLo, _audioPassHi);
                         InvalidateVisual();
@@ -360,7 +392,7 @@ namespace SdrWpf.Controls
 
         /// <summary>
         /// Разрешено ли перетаскивание границ/полосы пропускания аудио-спектра.
-        /// Для FM/AM и TX выключается: полоса только отображается.
+        /// Для FM и TX выключается: полоса только отображается.
         /// </summary>
         public bool AudioPassbandInteractive
         {
@@ -370,6 +402,26 @@ namespace SdrWpf.Controls
                 if (_audioPassbandInteractive == value) return;
                 _audioPassbandInteractive = value;
                 if (!value)
+                {
+                    _dragEdge = 0;
+                    if (IsMouseCaptured) ReleaseMouseCapture();
+                    if (Cursor != Cursors.Arrow) Cursor = Cursors.Arrow;
+                }
+            }
+        }
+
+        /// <summary>
+        /// Разрешено ли перемещение всей полосы пропускания (за её середину).
+        /// Для AM выключено — доступны только края (меняют ширину полосы).
+        /// </summary>
+        public bool AudioPassbandMovable
+        {
+            get => _audioPassbandMovable;
+            set
+            {
+                if (_audioPassbandMovable == value) return;
+                _audioPassbandMovable = value;
+                if (!value && _dragEdge == 3)
                 {
                     _dragEdge = 0;
                     if (IsMouseCaptured) ReleaseMouseCapture();
