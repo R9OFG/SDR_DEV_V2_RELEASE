@@ -39,6 +39,7 @@ namespace SdrWpf.Controls
         private double _cwPitchLineHz;
         private SKColor _cwPitchLineColor = new SKColor(0xFF, 0xD2, 0x3F);
         private bool _centerZero = true;
+        private bool _centerSymmetric;
         private bool _logAxis;
         private SKColor _lineColor = new SKColor(0x35, 0xD0, 0xA5);
 
@@ -343,6 +344,21 @@ namespace SdrWpf.Controls
         }
 
         /// <summary>
+        /// Симметричное отображение вещественного аудио-спектра: ось ±maxFreq
+        /// с нулём по центру (зеркало относительно 0). Для FM/AM.
+        /// </summary>
+        public bool CenterSymmetric
+        {
+            get => _centerSymmetric;
+            set
+            {
+                if (_centerSymmetric == value) return;
+                _centerSymmetric = value;
+                InvalidateVisual();
+            }
+        }
+
+        /// <summary>
         /// Разрешено ли перетаскивание границ/полосы пропускания аудио-спектра.
         /// Для FM/AM и TX выключается: полоса только отображается.
         /// </summary>
@@ -519,7 +535,7 @@ namespace SdrWpf.Controls
             float refDb, rangeDb;
             float[]? data;
             double fs;
-            bool centerZero, logAxis;
+            bool centerZero, centerSymmetric, logAxis;
             SKColor lineColor;
 
             lock (_sync)
@@ -529,6 +545,7 @@ namespace SdrWpf.Controls
                 data = _data;
                 fs = _sampleRate;
                 centerZero = _centerZero;
+                centerSymmetric = _centerSymmetric;
                 logAxis = _logAxis;
                 lineColor = _lineColor;
             }
@@ -575,37 +592,66 @@ namespace SdrWpf.Controls
             using var linePath = new SKPath();
             bool started = false;
 
-            for (int i = 0; i < n; i++)
+            // Симметричное зеркало вещественного спектра (±maxFreq, 0 в центре)
+            bool mirror = centerSymmetric && !centerZero && !logAxis;
+            float centerX = dataLeft + (w - dataLeft) * 0.5f;
+            float halfWidth = (w - dataLeft) * 0.5f;
+
+            if (mirror)
             {
-                float x;
+                int mirrorMax = Math.Min(n - 1, (int)Math.Floor(maxFreq / binHz));
 
-                if (!centerZero && logAxis)
+                void AddMirrorPoint(int idx, bool left)
                 {
-                    // Логарифмическая шкала: 30 Гц … Fs/2
-                    double freq = i * binHz;
+                    double freq = idx * binHz;
+                    float x = left
+                        ? centerX - (float)(freq / maxFreq * halfWidth)
+                        : centerX + (float)(freq / maxFreq * halfWidth);
+                    float y = h - (data[idx] - (refDb - rangeDb)) * yScale;
+                    if (y < 0) y = 0;
+                    if (y > h - 1) y = h - 1;
 
-                    x = freq >= LogFreqMin
-                        ? (float)((Math.Log10(freq) - logMin) / (logMax - logMin) * w)
-                        : 0f;
-                }
-                else if (!centerZero)
-                {
-                    double freq = i * binHz;
-                    if (freq > maxFreq) break;
-
-                    x = dataLeft + (float)(freq / maxFreq * (w - dataLeft));
-                }
-                else
-                {
-                    x = dataLeft + (float)i / (n - 1) * (w - dataLeft);
+                    if (!started) { linePath.MoveTo(x, y); started = true; }
+                    else linePath.LineTo(x, y);
                 }
 
-                float y = h - (data[i] - (refDb - rangeDb)) * yScale;
-                if (y < 0) y = 0;
-                if (y > h - 1) y = h - 1;
+                for (int k = mirrorMax; k >= 0; k--) AddMirrorPoint(k, true);
+                for (int k = 1; k <= mirrorMax; k++) AddMirrorPoint(k, false);
+            }
+            else
+            {
+                for (int i = 0; i < n; i++)
+                {
+                    float x;
 
-                if (!started) { linePath.MoveTo(x, y); started = true; }
-                else linePath.LineTo(x, y);
+                    if (!centerZero && logAxis)
+                    {
+                        // Логарифмическая шкала: 30 Гц … Fs/2
+                        double freq = i * binHz;
+
+                        x = freq >= LogFreqMin
+                            ? (float)((Math.Log10(freq) - logMin) / (logMax - logMin) * w)
+                            : 0f;
+                    }
+                    else if (!centerZero)
+                    {
+                        double freq = i * binHz;
+                        if (freq > maxFreq) break;
+
+                        x = dataLeft + (float)(freq / maxFreq * (w - dataLeft));
+                    }
+                    else
+                    {
+                        x = dataLeft + (float)i / (n - 1) * (w - dataLeft);
+                    }
+
+                    float y = h - (data[i] - (refDb - rangeDb)) * yScale;
+                    if (y < 0) y = 0;
+                    if (y > h - 1) y = h - 1;
+
+                    if (!started) { linePath.MoveTo(x, y); started = true; }
+                    else linePath.LineTo(x, y);
+                }
             }
 
             // Заливка под спектр с вертикальным градиентом
@@ -645,18 +691,40 @@ namespace SdrWpf.Controls
                 using var holdPath = new SKPath();
                 bool holdStarted = false;
 
-                for (int i = 0; i < hn; i++)
+                void AddHoldPoint(int idx, float x)
                 {
-                    double freq = i * binHz;
-                    if (freq > maxFreq) break;
-
-                    float x = dataLeft + (float)(freq / maxFreq * (w - dataLeft));
-                    float y = h - (_holdData[i] - (refDb - rangeDb)) * yScale;
+                    float y = h - (_holdData[idx] - (refDb - rangeDb)) * yScale;
                     if (y < 0) y = 0;
                     if (y > h - 1) y = h - 1;
 
                     if (!holdStarted) { holdPath.MoveTo(x, y); holdStarted = true; }
                     else holdPath.LineTo(x, y);
+                }
+
+                if (mirror)
+                {
+                    int mirrorMax = Math.Min(hn - 1, (int)Math.Floor(maxFreq / binHz));
+                    for (int k = mirrorMax; k >= 0; k--)
+                    {
+                        double freq = k * binHz;
+                        AddHoldPoint(k, centerX - (float)(freq / maxFreq * halfWidth));
+                    }
+                    for (int k = 1; k <= mirrorMax; k++)
+                    {
+                        double freq = k * binHz;
+                        AddHoldPoint(k, centerX + (float)(freq / maxFreq * halfWidth));
+                    }
+                }
+                else
+                {
+                    for (int i = 0; i < hn; i++)
+                    {
+                        double freq = i * binHz;
+                        if (freq > maxFreq) break;
+
+                        float x = dataLeft + (float)(freq / maxFreq * (w - dataLeft));
+                        AddHoldPoint(i, x);
+                    }
                 }
 
                 if (holdStarted)
@@ -703,6 +771,29 @@ namespace SdrWpf.Controls
 
                     string label = Math.Abs(f) < 1e-6 ? "0"
                                  : f > 0 ? $"+{f / 1000:F0}k" : $"{f / 1000:F0}k";
+                    DrawTextOnBackdrop(canvas, label, x, h - 3, textPaint, centered: true);
+                }
+            }
+            else if (mirror)
+            {
+                // Симметричные подписи: -span … 0 … +span, ноль в центре
+                double rawStep = Math.Max(1.0, 2.0 * maxFreq / 8.0);
+                double mag = Math.Pow(10.0, Math.Floor(Math.Log10(rawStep)));
+                double norm = rawStep / mag;
+                double nice = norm <= 1.0 ? 1.0 : norm <= 2.0 ? 2.0 : norm <= 5.0 ? 5.0 : 10.0;
+                double step = Math.Max(1000.0, nice * mag);
+
+                double start = Math.Ceiling(-maxFreq / step) * step;
+                for (double f = start; f <= maxFreq + 0.1; f += step)
+                {
+                    float x = centerX + (float)(f / maxFreq * halfWidth);
+                    if (x < -1 || x > w + 1) continue;
+
+                    canvas.DrawLine(x, 0, x, h, gridPaint);
+
+                    string label = Math.Abs(f) < 0.5
+                        ? "0"
+                        : f > 0 ? $"+{f / 1000:F0}k" : $"{f / 1000:F0}k";
                     DrawTextOnBackdrop(canvas, label, x, h - 3, textPaint, centered: true);
                 }
             }
@@ -764,29 +855,55 @@ namespace SdrWpf.Controls
                 double hi = Math.Clamp(_audioPassHi, 0, maxFreq);
                 if (hi > lo)
                 {
-                    float x1 = dataLeft + (float)(lo / maxFreq * (w - dataLeft));
-                    float x2 = dataLeft + (float)(hi / maxFreq * (w - dataLeft));
-
-                    using var passFill = new SKPaint
+                    void DrawPassband(float x1, float x2)
                     {
-                        Color = new SKColor(0xFF, 0xD2, 0x3F, 48),
-                        Style = SKPaintStyle.Fill
-                    };
-                    canvas.DrawRect(SKRect.Create(x1, 0, x2 - x1, h), passFill);
+                        if (x2 <= x1) return;
 
-                    using var passEdge = new SKPaint
+                        using var passFill = new SKPaint
+                        {
+                            Color = new SKColor(0xFF, 0xD2, 0x3F, 48),
+                            Style = SKPaintStyle.Fill
+                        };
+                        canvas.DrawRect(SKRect.Create(x1, 0, x2 - x1, h), passFill);
+
+                        using var passEdge = new SKPaint
+                        {
+                            Color = new SKColor(0xFF, 0xD2, 0x3F, 210),
+                            StrokeWidth = 1,
+                            IsAntialias = true
+                        };
+                        canvas.DrawLine(x1, 0, x1, h, passEdge);
+                        canvas.DrawLine(x2, 0, x2, h, passEdge);
+                    }
+
+                    if (mirror)
                     {
-                        Color = new SKColor(0xFF, 0xD2, 0x3F, 210),
-                        StrokeWidth = 1,
-                        IsAntialias = true
-                    };
-                    canvas.DrawLine(x1, 0, x1, h, passEdge);
-                    canvas.DrawLine(x2, 0, x2, h, passEdge);
+                        float left = centerX - (float)(hi / maxFreq * halfWidth);
+                        float right = centerX + (float)(hi / maxFreq * halfWidth);
+                        if (lo <= 0.001)
+                        {
+                            // Полоса от нуля: одна симметричная область -hi…+hi
+                            DrawPassband(left, right);
+                        }
+                        else
+                        {
+                            float leftInner = centerX - (float)(lo / maxFreq * halfWidth);
+                            float rightInner = centerX + (float)(lo / maxFreq * halfWidth);
+                            DrawPassband(left, leftInner);
+                            DrawPassband(rightInner, right);
+                        }
+                    }
+                    else
+                    {
+                        float x1 = dataLeft + (float)(lo / maxFreq * (w - dataLeft));
+                        float x2 = dataLeft + (float)(hi / maxFreq * (w - dataLeft));
+                        DrawPassband(x1, x2);
+                    }
                 }
             }
 
             // ---- Пунктирная линия CW-питча на аудио-спектре ----
-            if (!centerZero && _showCwPitchLine && maxFreq > 0 &&
+            if (!centerZero && !mirror && _showCwPitchLine && maxFreq > 0 &&
                 _cwPitchLineHz >= 0 && _cwPitchLineHz <= maxFreq)
             {
                 float xp = dataLeft + (float)(_cwPitchLineHz / maxFreq * (w - dataLeft));
@@ -937,6 +1054,13 @@ namespace SdrWpf.Controls
                     double pos = (mx - dataLeft) / span;
                     freq = (pos - 0.5) * fs;
                     idx = (int)Math.Round(pos * (n - 1));
+                }
+                else if (mirror)
+                {
+                    double span = Math.Max(1.0, w - dataLeft);
+                    double pos = (mx - dataLeft) / span - 0.5;
+                    freq = pos * 2.0 * maxFreq;
+                    idx = (int)Math.Round(Math.Abs(freq) / binHz);
                 }
                 else if (logAxis)
                 {

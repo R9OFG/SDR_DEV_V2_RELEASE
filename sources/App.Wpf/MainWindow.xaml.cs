@@ -1517,6 +1517,7 @@ namespace SdrWpf
             if (_txState)
             {
                 // В TX подсвечиваем реальную полосу передатчика: 200 Гц … BWH.
+                AudioSpectrum.CenterSymmetric = false;
                 AudioSpectrum.AudioPassbandInteractive = false;
                 AudioSpectrum.SetAudioPassband(true, 200.0,
                     Math.Min(Math.Max(200.0, _txBwHigh), 20000.0));
@@ -1552,7 +1553,9 @@ namespace SdrWpf
             }
 
             // Перетаскивание полосы аудио-спектра только для SSB/CW;
-            // в FM/AM полоса только отображается.
+            // в FM/AM полоса только отображается, а спектр — симметрично ± с нулём по центру.
+            AudioSpectrum.CenterSymmetric =
+                _demod.Mode == DemodMode.AM || _demod.Mode == DemodMode.FM;
             AudioSpectrum.AudioPassbandInteractive =
                 _demod.Mode == DemodMode.LSB ||
                 _demod.Mode == DemodMode.USB ||
