@@ -32,6 +32,7 @@ namespace SdrWpf.Controls
         private float _rangeDb = 100f;
         private double _maxFrequencyHz;
         private bool _showAudioPassband;
+        private bool _audioPassbandInteractive = true;
         private double _audioPassLo;
         private double _audioPassHi;
         private bool _showCwPitchLine;
@@ -174,7 +175,7 @@ namespace SdrWpf.Controls
         // 0 — нет, 1 — нижний край, 2 — верхний край.
         private int HitTestAudioPassbandEdge(float x)
         {
-            if (!_showAudioPassband) return 0;
+            if (!_showAudioPassband || !_audioPassbandInteractive) return 0;
 
             double fs;
             bool centerZero, logAxis;
@@ -237,8 +238,8 @@ namespace SdrWpf.Controls
 
                     float dataLeft = _plotLeft > 0 ? _plotLeft : 0f;
                     double maxFreq = _maxFrequencyHz > 0 ? Math.Min(_maxFrequencyHz, fs / 2.0) : fs / 2.0;
-                    if (!centerZero && !logAxis && _showAudioPassband && maxFreq > 1.0 &&
-                        _lastPixelWidth - dataLeft > 1f)
+                    if (!centerZero && !logAxis && _showAudioPassband && _audioPassbandInteractive &&
+                        maxFreq > 1.0 && _lastPixelWidth - dataLeft > 1f)
                     {
                         double x = _mouseX;
                         double hz = (x - dataLeft) / (_lastPixelWidth - dataLeft) * maxFreq;
@@ -339,6 +340,26 @@ namespace SdrWpf.Controls
         {
             _maxFrequencyHz = maxHz > 0 ? maxHz : 0;
             InvalidateVisual();
+        }
+
+        /// <summary>
+        /// Разрешено ли перетаскивание границ/полосы пропускания аудио-спектра.
+        /// Для FM/AM и TX выключается: полоса только отображается.
+        /// </summary>
+        public bool AudioPassbandInteractive
+        {
+            get => _audioPassbandInteractive;
+            set
+            {
+                if (_audioPassbandInteractive == value) return;
+                _audioPassbandInteractive = value;
+                if (!value)
+                {
+                    _dragEdge = 0;
+                    if (IsMouseCaptured) ReleaseMouseCapture();
+                    if (Cursor != Cursors.Arrow) Cursor = Cursors.Arrow;
+                }
+            }
         }
 
         /// <summary>Подсветка полосы пропускания для аудио-спектра.</summary>
