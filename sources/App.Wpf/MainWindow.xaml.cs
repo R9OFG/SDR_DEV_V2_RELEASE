@@ -1519,6 +1519,7 @@ namespace SdrWpf
                 // В TX подсвечиваем реальную полосу передатчика: 200 Гц … BWH.
                 AudioSpectrum.CenterSymmetric = false;
                 AudioSpectrum.AudioPassbandInteractive = false;
+                AudioSpectrum.AudioPassbandMovable = false;
                 AudioSpectrum.SetAudioPassband(true, 200.0,
                     Math.Min(Math.Max(200.0, _txBwHigh), 20000.0));
                 AudioSpectrum.SetCwPitchLine(false, 0);
@@ -1541,6 +1542,11 @@ namespace SdrWpf
                 }
 
                 case DemodMode.AM:
+                    // AM: верхняя граница аудио = половина полосы ПЧ (BandwidthHz)
+                    lo = 0.0;
+                    hi = Math.Clamp(bw * 0.5, 100.0, 20000.0);
+                    break;
+
                 case DemodMode.FM:
                     lo = 0.0;
                     hi = 3000.0;
@@ -1552,14 +1558,18 @@ namespace SdrWpf
                     break;
             }
 
-            // Перетаскивание полосы аудио-спектра только для SSB/CW;
-            // в FM/AM полоса только отображается, а спектр — симметрично ± с нулём по центру.
-            AudioSpectrum.CenterSymmetric =
-                _demod.Mode == DemodMode.AM || _demod.Mode == DemodMode.FM;
-            AudioSpectrum.AudioPassbandInteractive =
-                _demod.Mode == DemodMode.LSB ||
-                _demod.Mode == DemodMode.USB ||
-                _demod.Mode == DemodMode.CW;
+            bool isAm = _demod.Mode == DemodMode.AM;
+            bool isFm = _demod.Mode == DemodMode.FM;
+            bool isSsbCw = _demod.Mode == DemodMode.LSB ||
+                           _demod.Mode == DemodMode.USB ||
+                           _demod.Mode == DemodMode.CW;
+
+            // Спектр симметричный ± с нулём по центру для AM/FM.
+            // Перетаскивание: SSB/CW — края и вся полоса; AM — только края
+            // (меняют полосу AM); FM — полоса только отображается.
+            AudioSpectrum.CenterSymmetric = isAm || isFm;
+            AudioSpectrum.AudioPassbandInteractive = isSsbCw || isAm;
+            AudioSpectrum.AudioPassbandMovable = isSsbCw;
             AudioSpectrum.SetAudioPassband(true, lo, hi);
             AudioSpectrum.SetCwPitchLine(_demod.Mode == DemodMode.CW, _demod.CwPitchHz);
         }
@@ -2219,8 +2229,9 @@ namespace SdrWpf
             bool cat = _cat?.IsConnected == true;
             BtnConnect.Content = Loc.Instance.Text(cat ? "Disconnect" : "Connect");
 
-            // PTT доступен только при связи с устройством и работающем захвате
-            BtnPtt.IsEnabled = cat && running;
+            // PTT доступен только при связи с устройством, работающем захвате
+            // и передающей моде (LSB/USB); в CW/AM/FM кнопка заблокирована.
+            BtnPtt.IsEnabled = cat && running && TxModeAllowed;
             BtnPtt.Content = _txState ? "TX" : Loc.Instance.Text("Ptt");
             BtnPtt.Tag = _txState ? "tx" : null;
         }
@@ -4290,9 +4301,24 @@ namespace SdrWpf
             }
 
             if (_passInit || _demod.Mode is not (DemodMode.LSB or DemodMode.USB) &&
-                _demod.Mode != DemodMode.CW)
+                _demod.Mode != DemodMode.CW && _demod.Mode != DemodMode.AM)
             {
                 UpdateAudioPassband();
+                return;
+            }
+
+            if (_demod.Mode == DemodMode.AM)
+            {
+                // AM: тянем край симметричной полосы ±hi — ширина полосы AM = 2*hi
+                float bw = (float)Math.Clamp(Math.Abs(highHz) * 2.0, 200.0, 15000.0);
+                _demod.BandwidthHz = bw;
+                _passInit = true;
+                SldBw.Value = bw;
+                _passInit = false;
+                UpdateDemodLabels();
+                UpdateDemodBand();
+                UpdateAudioPassband();
+                IniFile.Set("Demod", "Bandwidth", _demod.BandwidthHz);
                 return;
             }
 
@@ -7129,6 +7155,16 @@ namespace SdrWpf
                 bool changed = _demod.Mode != m;
                 _demod.Mode = m;
 
+                // Передача разрешена только в LSB/USB: при смене моды на CW/AM/FM
+                // во время TX снимаем PTT и возвращаемся в RX.
+                if (_txState && !IsTxModeAllowed(m))
+                {
+                    if (_cat?.IsConnected == true) _cat.CmdPtt(false);
+                    _txState = false;
+                    Interlocked.Exchange(ref _lastSamplesTicks, DateTime.UtcNow.Ticks);
+                    _demod.Reset();
+                }
+
                 // Смена моды — начинаем с чистого состояния фильтров/АРУ,
                 // иначе хвосты предыдущей демодуляции слышны как артефакты.
                 if (changed) _demod.Reset();
@@ -7147,6 +7183,7 @@ namespace SdrWpf
                 UpdateDemodLabels();
                 UpdateDemodBand();
                 UpdateAudioPassband();
+                UpdateButtons();
             }
         }
 
@@ -7326,6 +7363,12 @@ namespace SdrWpf
                 e.Handled = true;
         }
 
+        // Передача разрешена только в LSB/USB (CW/AM/FM — запрещена)
+        private bool TxModeAllowed => _demod.Mode is DemodMode.LSB or DemodMode.USB;
+
+        private static bool IsTxModeAllowed(DemodMode mode) =>
+            mode is DemodMode.LSB or DemodMode.USB;
+
         // Общее переключение TX/RX для кнопки и ESC
         private void TogglePtt()
         {
@@ -7333,6 +7376,13 @@ namespace SdrWpf
             if (_cat?.IsConnected != true) return;
 
             bool turnOn = !_txState;
+            if (turnOn && !TxModeAllowed)
+            {
+                // Кнопка заблокирована, но ESC/вызов может прийти напрямую
+                UpdateButtons();
+                return;
+            }
+
             _cat.CmdPtt(turnOn);
 
             // Не ждем следующего @STAT — сразу обновляем интерфейс
