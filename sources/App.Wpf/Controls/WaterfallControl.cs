@@ -51,6 +51,11 @@ namespace SdrWpf.Controls
 
         public event Action<double>? FrequencyPicked;
 
+        /// <summary>
+        /// Колесо мыши по водопаду: направление шага (+1/-1) и признак Ctrl (шаг ×10).
+        /// </summary>
+        public event Action<int, bool>? TuneStepRequested;
+
         private bool _showPointInfo;
         private int _timeGridSeconds = 5;
         private SKColor _cursorColor = new SKColor(0x35, 0xD0, 0xA5);
@@ -137,6 +142,7 @@ namespace SdrWpf.Controls
             MouseMove += OnMouseMove;
             MouseLeave += OnMouseLeave;
             MouseLeftButtonDown += OnMouseDown;
+            MouseWheel += OnWheel;
 
             // 30 кадров/с: между строками картинка едет плавно (доли пикселя)
             _animTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(33) };
@@ -208,6 +214,13 @@ namespace SdrWpf.Controls
             freq = Math.Clamp(freq, -SampleRate / 2.0, SampleRate / 2.0);
 
             FrequencyPicked?.Invoke(freq);
+        }
+
+        private void OnWheel(object sender, System.Windows.Input.MouseWheelEventArgs e)
+        {
+            e.Handled = true;
+            TuneStepRequested?.Invoke(e.Delta > 0 ? 1 : -1,
+                (System.Windows.Input.Keyboard.Modifiers & System.Windows.Input.ModifierKeys.Control) != 0);
         }
 
         public void Clear()

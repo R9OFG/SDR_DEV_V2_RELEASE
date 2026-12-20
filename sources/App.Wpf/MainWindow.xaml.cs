@@ -91,6 +91,13 @@ namespace SdrWpf
         private static readonly double[] BwPresetValues = { 500, 2400, 2700, 3000, 6000, 10000 };
         private readonly double[] _bwPresetLow = new double[BwPresetValues.Length];
         private readonly double[] _bwPresetHigh = new double[BwPresetValues.Length];
+
+        // Шаг перестройки по панораме — свой для каждой моды (LSB/USB/CW/FM/AM), Гц
+        private static readonly DemodMode[] TuneStepModes =
+            { DemodMode.LSB, DemodMode.USB, DemodMode.CW, DemodMode.FM, DemodMode.AM };
+        private readonly int[] _modeTuneStepHz = { 100, 100, 100, 100, 100 };
+        private const int MinTuneStepHz = 1;
+        private const int MaxTuneStepHz = 1_000_000;
         private long _lastSamplesTicks;
         private long _samplesDiag;
         private DateTime _lastDiag = DateTime.MinValue;
@@ -425,8 +432,9 @@ namespace SdrWpf
             AudioSpectrum.SetStyle(_audioSpectrumColor, centerZero: false);
 
             Spectrum.FrequencyPicked += OnFrequencyPicked;
-            Spectrum.DemodCenterChanged += OnDemodCenterWheel;
+            Spectrum.TuneStepRequested += OnPanoramaTuneStep;
             Waterfall.FrequencyPicked += OnFrequencyPicked;
+            Waterfall.TuneStepRequested += OnPanoramaTuneStep;
             AudioSpectrum.AudioPassbandDragged += OnAudioPassbandDragged;
 
             // Центр водопада должен совпадать с центром комплексного спектра:
@@ -475,6 +483,7 @@ namespace SdrWpf
             AudioSpectrum.SetStyle(_audioSpectrumColor, centerZero: false);
             ApplyAudioSettings();
             InitBwPresetButtons();
+            InitModeButtons();
 
             _bandInit = true;
             CmbBand.ItemsSource = BandList;
@@ -4293,6 +4302,248 @@ namespace SdrWpf
             }
         }
 
+        // ==================================================================
+        // Шаг перестройки по панораме (свой для каждой моды)
+        // ==================================================================
+        private int GetModeTuneStepHz(DemodMode mode)
+        {
+            int idx = Array.IndexOf(TuneStepModes, mode);
+            return idx >= 0 ? _modeTuneStepHz[idx] : 100;
+        }
+
+        private int CurrentTuneStepHz => GetModeTuneStepHz(_demod.Mode);
+
+        private void LoadModeTuneSteps()
+        {
+            for (int i = 0; i < TuneStepModes.Length; i++)
+            {
+                double v = IniFile.GetDouble("UI", "TuneStep" + TuneStepModes[i], 100.0);
+                if (double.IsNaN(v) || double.IsInfinity(v)) v = 100.0;
+                _modeTuneStepHz[i] = (int)Math.Clamp(Math.Round(v, MidpointRounding.AwayFromZero),
+                                                     MinTuneStepHz, MaxTuneStepHz);
+            }
+        }
+
+        private void SaveModeTuneSteps()
+        {
+            for (int i = 0; i < TuneStepModes.Length; i++)
+                IniFile.Set("UI", "TuneStep" + TuneStepModes[i], _modeTuneStepHz[i]);
+        }
+
+        // ПКМ по кнопке моды — окно настройки шага перестройки
+        private void InitModeButtons()
+        {
+            if (ModeButtons == null) return;
+
+            foreach (var child in ModeButtons.Children)
+            {
+                if (child is not Button b || b.Tag is not string tag) continue;
+                if (!Enum.TryParse<DemodMode>(tag, ignoreCase: true, out var mode)) continue;
+
+                b.ContextMenu = null;
+                b.MouseRightButtonUp += (_, e) =>
+                {
+                    e.Handled = true;
+                    OpenTuneStepWindow(mode);
+                };
+            }
+        }
+
+        private void OpenTuneStepWindow(DemodMode mode)
+        {
+            int idx = Array.IndexOf(TuneStepModes, mode);
+            if (idx < 0) return;
+
+            int current = Math.Clamp(_modeTuneStepHz[idx], MinTuneStepHz, MaxTuneStepHz);
+            Brush normalBorder = (Brush)FindResource("BorderBrush");
+            Brush warnBorder = (Brush)FindResource("WarnBrush");
+
+            var win = new Window
+            {
+                Title = $"{Loc.Instance.Text("TuneStepTitle")} — {mode}",
+                Owner = this,
+                WindowStartupLocation = WindowStartupLocation.CenterOwner,
+                ResizeMode = ResizeMode.NoResize,
+                SizeToContent = SizeToContent.Height,
+                Width = 340,
+                ShowInTaskbar = false,
+                FontFamily = new FontFamily("Segoe UI"),
+            };
+            win.SetResourceReference(Window.BackgroundProperty, "BgBrush");
+            win.SetResourceReference(Window.ForegroundProperty, "TextBrush");
+
+            var root = new StackPanel { Margin = new Thickness(18) };
+
+            var label = new TextBlock
+            {
+                Text = Loc.Instance.Text("TuneStep"),
+                Margin = new Thickness(0, 0, 0, 6),
+            };
+            label.SetResourceReference(TextBlock.ForegroundProperty, "MutedBrush");
+
+            var box = new TextBox
+            {
+                Text = current.ToString(CultureInfo.InvariantCulture),
+                FontFamily = new FontFamily("Consolas"),
+                FontSize = 16,
+                FontWeight = FontWeights.SemiBold,
+                TextAlignment = TextAlignment.Center,
+                VerticalContentAlignment = VerticalAlignment.Center,
+                Height = 32,
+                MaxLength = 7,
+                BorderBrush = normalBorder,
+            };
+
+            var hint = new TextBlock
+            {
+                Text = Loc.Instance.Text("TuneStepHint"),
+                FontSize = 11,
+                Margin = new Thickness(0, 6, 0, 0),
+            };
+            hint.SetResourceReference(TextBlock.ForegroundProperty, "MutedBrush");
+
+            bool updating = false;
+
+            bool IsValidStepText(string text, out int value) =>
+                int.TryParse(text.Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out value) &&
+                value >= MinTuneStepHz && value <= MaxTuneStepHz;
+
+            void ApplyValue(int v)
+            {
+                current = Math.Clamp(v, MinTuneStepHz, MaxTuneStepHz);
+                updating = true;
+                box.Text = current.ToString(CultureInfo.InvariantCulture);
+                box.CaretIndex = box.Text.Length;
+                updating = false;
+                box.BorderBrush = normalBorder;
+            }
+
+            void ValidateBox()
+            {
+                if (updating) return;
+                if (IsValidStepText(box.Text, out int v))
+                {
+                    current = v;
+                    box.BorderBrush = normalBorder;
+                }
+                else
+                {
+                    box.BorderBrush = warnBorder;
+                }
+            }
+
+            void CommitBox()
+            {
+                if (IsValidStepText(box.Text, out int v)) ApplyValue(v);
+                else ApplyValue(current);
+            }
+
+            box.TextChanged += (_, _) => ValidateBox();
+
+            box.LostFocus += (_, _) => CommitBox();
+
+            // Только цифры; пустое поле допустимо на время редактирования
+            box.PreviewTextInput += (_, e) =>
+            {
+                foreach (char ch in e.Text)
+                {
+                    if (!char.IsDigit(ch)) { e.Handled = true; return; }
+                }
+            };
+
+            DataObject.AddPastingHandler(box, (_, e) =>
+            {
+                if (!e.DataObject.GetDataPresent(typeof(string))) { e.CancelCommand(); return; }
+                string s = (string?)e.DataObject.GetData(typeof(string)) ?? "";
+                if (s.Length == 0 || s.Any(c => !char.IsDigit(c))) e.CancelCommand();
+            });
+
+            // Колесо в поле: ±1 Гц, с Ctrl ±100 Гц
+            box.PreviewMouseWheel += (_, e) =>
+            {
+                e.Handled = true;
+                bool ctrl = (Keyboard.Modifiers & ModifierKeys.Control) != 0;
+                int step = ctrl ? 100 : 1;
+                int dir = e.Delta > 0 ? 1 : -1;
+                ApplyValue(current + dir * step);
+            };
+
+            box.PreviewKeyDown += (_, e) =>
+            {
+                if (e.Key == Key.Enter)
+                {
+                    CommitBox();
+                    e.Handled = true;
+                }
+            };
+
+            var buttons = new StackPanel
+            {
+                Orientation = Orientation.Horizontal,
+                HorizontalAlignment = HorizontalAlignment.Right,
+                Margin = new Thickness(0, 16, 0, 0),
+            };
+
+            var closeButton = new Button
+            {
+                Content = Loc.Instance.Text("Close"),
+                MinWidth = 96,
+                Padding = new Thickness(12, 5, 12, 5),
+                IsDefault = true,
+                IsCancel = true,
+            };
+            closeButton.SetResourceReference(FrameworkElement.StyleProperty, "FlatButton");
+            closeButton.Click += (_, _) =>
+            {
+                if (IsValidStepText(box.Text, out int v))
+                {
+                    ApplyValue(v);
+                    win.Close();
+                }
+                else
+                {
+                    box.BorderBrush = warnBorder;
+                    box.Focus();
+                    box.SelectAll();
+                }
+            };
+            buttons.Children.Add(closeButton);
+
+            root.Children.Add(label);
+            root.Children.Add(box);
+            root.Children.Add(hint);
+            root.Children.Add(buttons);
+
+            win.Loaded += (_, _) =>
+            {
+                box.Focus();
+                box.SelectAll();
+            };
+
+            win.Closed += (_, _) =>
+            {
+                _modeTuneStepHz[idx] = current;
+                IniFile.Set("UI", "TuneStep" + mode, current);
+            };
+
+            win.Content = root;
+            win.ShowDialog();
+        }
+
+        private void OnPanoramaTuneStep(int direction, bool ctrl)
+        {
+            if (_txState || _sdrAudioDemod) return;
+
+            double step = CurrentTuneStepHz;
+            if (ctrl) step *= 10.0;
+
+            double fs = SpectrumRate;
+            double center = Math.Clamp(_demod.CenterHz + direction * step, -fs / 2.0, fs / 2.0);
+            if (Math.Abs(center - _demod.CenterHz) < 0.01) return;
+
+            OnDemodCenterWheel(center);
+        }
+
         private void OnAudioPassbandDragged(double lowHz, double highHz)
         {
             if (_txState)
@@ -7707,6 +7958,7 @@ namespace SdrWpf
             _smCalDb = Math.Clamp(IniFile.GetDouble("UI", "SMeterCalDb", 0), -30.0, 30.0);
             _smCalApplied = IniFile.GetInt("UI", "SMeterCalApplied", 1) != 0;
             LoadBwPresetAssignments();
+            LoadModeTuneSteps();
             GraphFonts.Large = IniFile.GetInt("UI", "GraphLargeFont", 0) != 0;
 
             // Цвета спектров (как в WinForms: [Spectrum] R,G,B) — отдельно для скина
@@ -7950,6 +8202,7 @@ namespace SdrWpf
             IniFile.Set("Demod", "CwPitchHz", _demod.CwPitchHz);
             IniFile.Set("UI", "SMeterCalDb", _smCalDb);
             SaveBwPresetAssignments();
+            SaveModeTuneSteps();
             IniFile.Set("Demod", "Volume", _demod.VolumePercent);
             IniFile.Set("Demod", "Agc", _demod.AgcEnabled ? 1 : 0);
             IniFile.Set("Demod", "AgcAttackMs", _demod.AgcAttackMs);

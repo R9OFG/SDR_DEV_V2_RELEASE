@@ -118,8 +118,11 @@ namespace SdrWpf.Controls
         /// <summary>Клик по графику: возвращает частоту в Гц относительно центра.</summary>
         public event Action<double>? FrequencyPicked;
 
-        /// <summary>Колесо мыши по графику с полосой демодуляции: новое положение центра.</summary>
-        public event Action<double>? DemodCenterChanged;
+        /// <summary>
+        /// Колесо мыши по панораме: направление шага (+1/-1) и признак Ctrl (шаг ×10).
+        /// Шаг берётся из настроек текущей моды в MainWindow.
+        /// </summary>
+        public event Action<int, bool>? TuneStepRequested;
 
         private SKColor _bgColor = new SKColor(0x00, 0x00, 0x00);
         private static readonly SKColor TextColor = new SKColor(0xD0, 0xD6, 0xE2);
@@ -1273,27 +1276,17 @@ namespace SdrWpf.Controls
         {
             if (!_showDemodBand) return;
 
-            double fs;
             bool centerZero;
             lock (_sync)
             {
-                fs = _sampleRate;
                 centerZero = _centerZero;
             }
 
             if (!centerZero) return;
 
-            double step = (Keyboard.Modifiers & ModifierKeys.Control) != 0 ? 500.0 : 100.0;
-            double delta = e.Delta > 0 ? step : -step;
-
-            double center = Math.Clamp(_demodCenterHz + delta, -fs / 2.0, fs / 2.0);
-            if (Math.Abs(center - _demodCenterHz) < 0.01) return;
-
-            _demodCenterHz = center;
-            InvalidateVisual();
-
-            DemodCenterChanged?.Invoke(center);
             e.Handled = true;
+            TuneStepRequested?.Invoke(e.Delta > 0 ? 1 : -1,
+                (Keyboard.Modifiers & ModifierKeys.Control) != 0);
         }
     }
 }
