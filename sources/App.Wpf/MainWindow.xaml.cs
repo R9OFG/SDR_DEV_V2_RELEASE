@@ -1012,6 +1012,7 @@ namespace SdrWpf
 
             StopAudioOutput();
             _dcBlocker.Reset();
+            Waterfall.Pause();
 
             Scope.Clear();
             ClearAudioAnalysis();

@@ -70,6 +70,13 @@ namespace SdrWpf.Controls
         private int _accCount;
         private long _lastRowTicks;
 
+        // Признак поступления живых данных: при остановленном захвате водопад
+        // и временная сетка замирают (не едут по часам).
+        private long _lastDataTicks;
+        private double _lastDataWallSec;
+        private bool _paused;
+        private const long DataActiveTimeoutMs = 250;
+
         // Сколько строк добавлено последней вставкой (для плавной прокрутки)
         private int _lastInsertRows = 1;
         private readonly byte[] _newRow = new byte[RowBytes];
@@ -135,7 +142,22 @@ namespace SdrWpf.Controls
             _animTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(33) };
             _animTimer.Tick += (_, __) =>
             {
-                if (!IsVisible || _lastRowTicks == 0) return;
+                long lastRowTicks, lastDataTicks;
+                bool paused;
+                lock (_sync)
+                {
+                    lastRowTicks = _lastRowTicks;
+                    lastDataTicks = _lastDataTicks;
+                    paused = _paused;
+                }
+
+                if (!IsVisible || lastRowTicks == 0 || paused) return;
+
+                // Нет свежих данных (остановлен захват / пауза TX / пропал источник) —
+                // не перерисовываем: картинка и временная сетка стоят на месте.
+                if (lastDataTicks == 0 ||
+                    Environment.TickCount64 - lastDataTicks > DataActiveTimeoutMs)
+                    return;
 
                 // Промежуточные кадры нужны при медленной истории
                 // и для плавного движения временной сетки.
@@ -195,7 +217,23 @@ namespace SdrWpf.Controls
                 Array.Clear(_pixels, 0, _pixels.Length);
                 _accCount = 0;
                 _lastRowTicks = 0;
+                _lastDataTicks = 0;
+                _lastDataWallSec = 0;
+                _paused = false;
                 if (_acc.Length > 0) Array.Clear(_acc, 0, _acc.Length);
+            }
+            InvalidateVisual();
+        }
+
+        /// <summary>
+        /// Остановить анимацию водопада и временной сетки, сохранив картинку.
+        /// Вызывается при остановке захвата; новые данные снова запускают анимацию.
+        /// </summary>
+        public void Pause()
+        {
+            lock (_sync)
+            {
+                _paused = true;
             }
             InvalidateVisual();
         }
@@ -212,12 +250,16 @@ namespace SdrWpf.Controls
 
             lock (_sync)
             {
+                long now = Environment.TickCount64;
+                _lastDataTicks = now;
+                _lastDataWallSec = DateTime.Now.TimeOfDay.TotalSeconds;
+                _paused = false;
+
                 // Копим кадры; строка добавляется раз в HistorySeconds/_rows
                 if (_acc.Length < n) _acc = new double[n];
                 for (int i = 0; i < n; i++) _acc[i] += db[i];
                 _accCount++;
 
-                long now = Environment.TickCount64;
                 double intervalMs = _historySeconds * 1000.0 / Math.Max(1, _rows);
                 if (intervalMs < 1.0) intervalMs = 1.0;
 
@@ -294,6 +336,7 @@ namespace SdrWpf.Controls
             // +1 строка, чтобы при субпиксельном сдвиге низ был закрыт
             int wantRows = Math.Clamp(e.Info.Height + 1, 17, 2049);
             float dy;
+            double frozenWallSec = -1.0;
 
             lock (_sync)
             {
@@ -312,11 +355,21 @@ namespace SdrWpf.Controls
 
                 // Доля до следующей строки: при дублировании строк сдвиг
                 // может быть больше 1 пикселя (зависит от скорости и высоты).
+                // Если данных нет (захват остановлен), фиксируем положение
+                // на моменте последних данных — картинка и сетка не едут.
                 double interval = _historySeconds * 1000.0 / Math.Max(1, _rows);
+                long nowTicks = Environment.TickCount64;
+                bool dataActive = !_paused && _lastDataTicks != 0 &&
+                                  nowTicks - _lastDataTicks <= DataActiveTimeoutMs;
+                long scrollTicks = !dataActive && _lastDataTicks != 0
+                    ? _lastDataTicks
+                    : nowTicks;
                 double frac = _lastRowTicks == 0 || interval <= 0
                     ? 0
-                    : (Environment.TickCount64 - _lastRowTicks) / interval;
+                    : (scrollTicks - _lastRowTicks) / interval;
                 dy = (float)Math.Clamp(frac, 0.0, _lastInsertRows + 1.0);
+                if (!dataActive && _lastDataWallSec > 0)
+                    frozenWallSec = _lastDataWallSec;
             }
 
             // Левый отступ под вертикальную шкалу времени
@@ -347,7 +400,7 @@ namespace SdrWpf.Controls
             }
 
             if (_timeGridSeconds > 0)
-                DrawTimeGrid(canvas, e.Info.Width, e.Info.Height, dataLeft);
+                DrawTimeGrid(canvas, e.Info.Width, e.Info.Height, dataLeft, frozenWallSec);
             DrawTimeAxis(canvas, e.Info.Width, e.Info.Height, dataLeft);
 
             _lastPixelWidth = e.Info.Width;
@@ -380,14 +433,16 @@ namespace SdrWpf.Controls
 
         // Горизонтальная сетка времени с выбранным шагом (5/15/30/45/60 с),
         // привязанная к секундам текущего времени; движется вместе с водопадом.
-        private void DrawTimeGrid(SKCanvas canvas, int w, int h, float dataLeft)
+        private void DrawTimeGrid(SKCanvas canvas, int w, int h, float dataLeft, double frozenWallSec)
         {
             if (_timeGridSeconds <= 0 || dataLeft < 8f || h < 24 || w <= dataLeft) return;
 
             double span = Math.Max(0.1, _historySeconds);
             double step = _timeGridSeconds;
 
-            double nowSec = DateTime.Now.TimeOfDay.TotalSeconds;
+            double nowSec = frozenWallSec > 0
+                ? frozenWallSec
+                : DateTime.Now.TimeOfDay.TotalSeconds;
             double oldestSec = nowSec - span;
 
             long first = (long)Math.Ceiling(oldestSec / step);
