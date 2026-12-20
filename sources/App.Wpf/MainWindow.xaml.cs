@@ -4394,14 +4394,6 @@ namespace SdrWpf
                 BorderBrush = normalBorder,
             };
 
-            var hint = new TextBlock
-            {
-                Text = Loc.Instance.Text("TuneStepHint"),
-                FontSize = 11,
-                Margin = new Thickness(0, 6, 0, 0),
-            };
-            hint.SetResourceReference(TextBlock.ForegroundProperty, "MutedBrush");
-
             bool updating = false;
 
             bool IsValidStepText(string text, out int value) =>
@@ -4438,6 +4430,22 @@ namespace SdrWpf
                 else ApplyValue(current);
             }
 
+            // Действие кнопки «Закрыть» (по Enter в поле — то же самое)
+            void CloseIfValid()
+            {
+                if (IsValidStepText(box.Text, out int v))
+                {
+                    ApplyValue(v);
+                    win.Close();
+                }
+                else
+                {
+                    box.BorderBrush = warnBorder;
+                    box.Focus();
+                    box.SelectAll();
+                }
+            }
+
             box.TextChanged += (_, _) => ValidateBox();
 
             box.LostFocus += (_, _) => CommitBox();
@@ -4472,8 +4480,8 @@ namespace SdrWpf
             {
                 if (e.Key == Key.Enter)
                 {
-                    CommitBox();
                     e.Handled = true;
+                    CloseIfValid();
                 }
             };
 
@@ -4493,25 +4501,11 @@ namespace SdrWpf
                 IsCancel = true,
             };
             closeButton.SetResourceReference(FrameworkElement.StyleProperty, "FlatButton");
-            closeButton.Click += (_, _) =>
-            {
-                if (IsValidStepText(box.Text, out int v))
-                {
-                    ApplyValue(v);
-                    win.Close();
-                }
-                else
-                {
-                    box.BorderBrush = warnBorder;
-                    box.Focus();
-                    box.SelectAll();
-                }
-            };
+            closeButton.Click += (_, _) => CloseIfValid();
             buttons.Children.Add(closeButton);
 
             root.Children.Add(label);
             root.Children.Add(box);
-            root.Children.Add(hint);
             root.Children.Add(buttons);
 
             win.Loaded += (_, _) =>
