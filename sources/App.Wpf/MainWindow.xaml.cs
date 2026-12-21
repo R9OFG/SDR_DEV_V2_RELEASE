@@ -96,6 +96,7 @@ namespace SdrWpf
         private static readonly DemodMode[] TuneStepModes =
             { DemodMode.LSB, DemodMode.USB, DemodMode.CW, DemodMode.FM, DemodMode.AM };
         private readonly int[] _modeTuneStepHz = { 100, 100, 100, 100, 100 };
+        private bool _tuneStepCtrlMul;
         private const int MinTuneStepHz = 1;
         private const int MaxTuneStepHz = 1_000_000;
         private long _lastSamplesTicks;
@@ -4322,12 +4323,14 @@ namespace SdrWpf
                 _modeTuneStepHz[i] = (int)Math.Clamp(Math.Round(v, MidpointRounding.AwayFromZero),
                                                      MinTuneStepHz, MaxTuneStepHz);
             }
+            _tuneStepCtrlMul = IniFile.GetInt("UI", "TuneStepCtrlMul", 0) != 0;
         }
 
         private void SaveModeTuneSteps()
         {
             for (int i = 0; i < TuneStepModes.Length; i++)
                 IniFile.Set("UI", "TuneStep" + TuneStepModes[i], _modeTuneStepHz[i]);
+            IniFile.Set("UI", "TuneStepCtrlMul", _tuneStepCtrlMul ? 1 : 0);
         }
 
         // ПКМ по кнопке моды — окно настройки шага перестройки
@@ -4485,6 +4488,26 @@ namespace SdrWpf
                 }
             };
 
+            var ctrlMulCheck = new CheckBox
+            {
+                Content = Loc.Instance.Text(_tuneStepCtrlMul ? "TuneStepCtrlMul" : "TuneStepCtrlDiv"),
+                IsChecked = _tuneStepCtrlMul,
+                Margin = new Thickness(0, 12, 0, 0),
+                HorizontalAlignment = HorizontalAlignment.Left,
+            };
+            ctrlMulCheck.Checked += (_, _) =>
+            {
+                _tuneStepCtrlMul = true;
+                ctrlMulCheck.Content = Loc.Instance.Text("TuneStepCtrlMul");
+                IniFile.Set("UI", "TuneStepCtrlMul", 1);
+            };
+            ctrlMulCheck.Unchecked += (_, _) =>
+            {
+                _tuneStepCtrlMul = false;
+                ctrlMulCheck.Content = Loc.Instance.Text("TuneStepCtrlDiv");
+                IniFile.Set("UI", "TuneStepCtrlMul", 0);
+            };
+
             var buttons = new StackPanel
             {
                 Orientation = Orientation.Horizontal,
@@ -4506,6 +4529,7 @@ namespace SdrWpf
 
             root.Children.Add(label);
             root.Children.Add(box);
+            root.Children.Add(ctrlMulCheck);
             root.Children.Add(buttons);
 
             win.Loaded += (_, _) =>
@@ -4529,7 +4553,7 @@ namespace SdrWpf
             if (_txState || _sdrAudioDemod) return;
 
             double step = CurrentTuneStepHz;
-            if (ctrl) step *= 10.0;
+            if (ctrl) step = _tuneStepCtrlMul ? step * 10.0 : step / 10.0;
 
             double fs = SpectrumRate;
             double center = Math.Clamp(_demod.CenterHz + direction * step, -fs / 2.0, fs / 2.0);

@@ -122,6 +122,8 @@ namespace SdrWpf
                 "BwPresetTitle" => ru ? "Настройка кнопки полосы" : "Band preset setup",
                 "TuneStepTitle" => ru ? "Шаг перестройки" : "Tuning step",
                 "TuneStep" => ru ? "Шаг перестройки на панораме, Гц" : "Panorama tuning step, Hz",
+                "TuneStepCtrlMul" => ru ? "При удержании CTRL шаг ×10 от значения" : "Hold CTRL: step ×10",
+                "TuneStepCtrlDiv" => ru ? "При удержании CTRL шаг ÷10 от значения" : "Hold CTRL: step ÷10",
                 "ScopeTime" => ru ? "Развертка" : "Time/div",
                 "ScopeSens" => ru ? "Усиление" : "Sensitivity",
                 "AutoScale" => ru ? "Автомасштаб" : "Auto scale",
