@@ -297,7 +297,7 @@ namespace SDR_DEV_APP
                     // фильтр пропускает полосу вокруг +pitch: RF-полоса
                     // [CenterHz + pitch - half, CenterHz + pitch + half].
                     float pitch = Math.Clamp(CwPitchHz, 200f, 1200f);
-                    float width = Math.Clamp(BandwidthHz, 200f, 1000f);
+                    float width = Math.Clamp(BandwidthHz, 50f, 1000f);
                     float half = width * 0.5f;
                     float lo = Math.Max(0f, pitch - half);
                     float hi = pitch + half;

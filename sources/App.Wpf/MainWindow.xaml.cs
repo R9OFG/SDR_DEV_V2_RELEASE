@@ -88,9 +88,20 @@ namespace SdrWpf
         private bool _wfRefDragging, _wfRangeDragging;
         private bool _specRefDragging, _specRangeDragging;
         private bool _iqRefDragging, _iqRangeDragging;
-        private static readonly double[] BwPresetValues = { 500, 2400, 2700, 3000, 6000, 10000 };
-        private readonly double[] _bwPresetLow = new double[BwPresetValues.Length];
-        private readonly double[] _bwPresetHigh = new double[BwPresetValues.Length];
+        private static readonly DemodMode[] BwPresetModes =
+            { DemodMode.LSB, DemodMode.USB, DemodMode.CW, DemodMode.FM, DemodMode.AM };
+        // Номиналы (ширина полосы, Гц) кнопок-предустановок по умолчанию для каждой моды:
+        // LSB/USB/CW — по 6, FM — широкая/узкая (2), AM — 3.
+        private static readonly double[][] BwPresetDefaults =
+        {
+            new double[] { 1800, 2400, 2700, 3000, 3200, 3400 }, // LSB
+            new double[] { 1800, 2400, 2700, 3000, 3200, 3400 }, // USB
+            new double[] { 50, 100, 250, 300, 400, 500 },        // CW
+            new double[] { 12500, 6000 },                         // FM: широкая / узкая
+            new double[] { 6000, 8000, 10000 }                    // AM
+        };
+        private readonly double[][] _bwPresetLow = CreateBwPresetBounds(false);
+        private readonly double[][] _bwPresetHigh = CreateBwPresetBounds(true);
 
         // Шаг перестройки по панораме — свой для каждой моды (LSB/USB/CW/FM/AM), Гц
         private static readonly DemodMode[] TuneStepModes =
@@ -252,9 +263,6 @@ namespace SdrWpf
         private bool _corrLiveAmpPending;
         private bool _corrLivePhPending;        private FreqDisplayStyle _freqStyle = FreqDisplayStyle.Segment7;
         private bool _modeSeen;
-
-        // FM: узкая полоса (FMN) — переключается повторным нажатием кнопки FM
-        private bool _fmNarrow;
 
         // Идентификация устройства и его версия (для строки под заголовком)
         private bool _deviceIdentified;
@@ -1537,7 +1545,7 @@ namespace SdrWpf
                 return;
             }
 
-            double bw = Math.Max(100.0, _demod.BandwidthHz);
+            double bw = Math.Max(50.0, _demod.BandwidthHz);
             double lo = 0.0;
             double hi = Math.Min(bw, 20000.0);
 
@@ -1546,7 +1554,7 @@ namespace SdrWpf
                 case DemodMode.CW:
                 {
                     double center = Math.Clamp(_demod.CwPitchHz, 200.0, 1200.0);
-                    double width = Math.Clamp(bw, 200.0, 1000.0);
+                    double width = Math.Clamp(bw, 50.0, 1000.0);
                     lo = Math.Max(0.0, center - width * 0.5);
                     hi = center + width * 0.5;
                     break;
@@ -3801,18 +3809,7 @@ namespace SdrWpf
         {
             if (sender is not Button { Tag: string mode }) return;
 
-            // Повторное нажатие FM переключает полосу: FM ↔ FMN.
-            // Меняется только демодуляция в приложении, в устройство не шлем.
-            if (mode == "FM" && _demod.Mode == DemodMode.FM)
-            {
-                _fmNarrow = !_fmNarrow;
-                IniFile.Set("Demod", "FmNarrow", _fmNarrow ? 1 : 0);
-
-                ApplyModeBandwidth(DemodMode.FM);
-                HighlightMode(DemodMode.FM);
-                return;
-            }
-
+            // FM/NFM с кнопки моды не переключаем: у FM своя пара пресетов полосы.
             SetDemodMode(mode, forceBandwidth: true);
             if (_cat?.IsConnected == true) _cat.CmdModeSet(mode);
         }
@@ -3823,12 +3820,13 @@ namespace SdrWpf
         private void SyncPassbandSliders()
         {
             if (SldBwLow == null || SldCwPitch == null) return;
+            if (SldBw != null) SldBw.Minimum = MinBandwidthForMode(_demod.Mode);
 
             bool old = _passInit;
             _passInit = true;
             try
             {
-                float high = Math.Max(200f, _demod.BandwidthHz);
+                float high = Math.Max(MinBandwidthForMode(_demod.Mode), _demod.BandwidthHz);
                 float maxLow = Math.Max(0f, high - 50f);
                 SldBwLow.Maximum = maxLow;
                 SldBwLow.Value = Math.Clamp(_passLowHz, 0f, maxLow);
@@ -3854,7 +3852,7 @@ namespace SdrWpf
                 }
             }
 
-            float high = Math.Max(200f, (float)e.NewValue);
+            float high = Math.Max(MinBandwidthForMode(_demod.Mode), (float)e.NewValue);
             _demod.BandwidthHz = high;
 
             float maxLow = Math.Max(0f, high - 50f);
@@ -3882,7 +3880,7 @@ namespace SdrWpf
                 }
             }
 
-            float high = Math.Max(200f, _demod.BandwidthHz);
+            float high = Math.Max(MinBandwidthForMode(_demod.Mode), _demod.BandwidthHz);
             _passLowHz = Math.Clamp((float)e.NewValue, 0f, Math.Max(0f, high - 50f));
             _demod.PassLowHz = _passLowHz;
 
@@ -3958,23 +3956,26 @@ namespace SdrWpf
             return null;
         }
 
-        // Кнопки-пресеты полосы под ползунком
+        // Кнопки-пресеты полосы под ползунком: свой набор для каждой моды
         private void BtnBwPreset_Click(object sender, RoutedEventArgs e)
         {
-            if (sender is not Button { Tag: string text }) return;
-            if (!double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out double hz)) return;
+            if (sender is not Button { Tag: int idx }) return;
 
-            int idx = Array.IndexOf(BwPresetValues, hz);
-            if (idx < 0) return;
+            DemodMode mode = _demod.Mode;
+            int mi = (int)mode;
+            if (mi < 0 || mi >= _bwPresetLow.Length) return;
+            if (idx < 0 || idx >= _bwPresetLow[mi].Length) return;
 
-            float low = (float)Math.Clamp(_bwPresetLow[idx], 0, 14950);
-            float high = (float)Math.Clamp(_bwPresetHigh[idx], 200, 15000);
+            float minBw = MinBandwidthForMode(mode);
+            float low = (float)Math.Clamp(_bwPresetLow[mi][idx], 0, 14950);
+            float high = (float)Math.Clamp(_bwPresetHigh[mi][idx], minBw, 15000);
             if (high < low + 50f) high = Math.Min(15000f, low + 50f);
             if (low > high - 50f) low = Math.Max(0f, high - 50f);
 
             _passLowHz = low;
             _demod.BandwidthHz = high;
             _demod.PassLowHz = low;
+            SldBw.Minimum = minBw;
             _passInit = true;
             SldBw.Value = high;
             _passInit = false;
@@ -3989,25 +3990,6 @@ namespace SdrWpf
 
         private void InitBwPresetButtons()
         {
-            if (BwPresetGrid == null) return;
-
-            foreach (var child in BwPresetGrid.Children)
-            {
-                if (child is not Button b || b.Tag is not string text) continue;
-                if (!double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out double hz)) continue;
-
-                int idx = Array.IndexOf(BwPresetValues, hz);
-                if (idx < 0) continue;
-
-                // ПКМ — окно настройки нижней и верхней границ кнопки
-                b.ContextMenu = null;
-                b.MouseRightButtonUp += (_, e) =>
-                {
-                    e.Handled = true;
-                    OpenBwPresetWindow(idx);
-                };
-            }
-
             UpdateBwPresetButtons();
         }
 
@@ -4022,28 +4004,58 @@ namespace SdrWpf
         {
             if (BwPresetGrid == null) return;
 
+            int mi = (int)_demod.Mode;
+            if (mi < 0 || mi >= _bwPresetLow.Length) return;
+
+            double[] lows = _bwPresetLow[mi];
+            double[] highs = _bwPresetHigh[mi];
+            int count = highs.Length;
+
+            BwPresetGrid.Columns = Math.Max(1, count);
+            BwPresetGrid.Children.Clear();
+
             string hz = Loc.Instance.Text("Hz");
-            foreach (var child in BwPresetGrid.Children)
+            for (int i = 0; i < count; i++)
             {
-                if (child is not Button b || b.Tag is not string text) continue;
-                if (!double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out double hzTag)) continue;
-
-                int idx = Array.IndexOf(BwPresetValues, hzTag);
-                if (idx < 0) continue;
-
-                double low = _bwPresetLow[idx];
-                double high = _bwPresetHigh[idx];
-                b.Content = FormatBandWidth(high - low);
-                b.ToolTip =
-                    $"{Loc.Instance.Text("PassLow")}: {Math.Round(low):0} {hz}\n" +
-                    $"{Loc.Instance.Text("PassHigh")}: {Math.Round(high):0} {hz}";
+                double low = lows[i];
+                double high = highs[i];
+                var b = new Button
+                {
+                    Content = FormatBandWidth(high - low),
+                    Tag = i,
+                    Style = (Style)FindResource("FlatButton"),
+                    Padding = new Thickness(0),
+                    Height = 26,
+                    FontSize = 11,
+                    Margin = new Thickness(0, 0, i == count - 1 ? 0 : 2, 0),
+                    ToolTip =
+                        $"{Loc.Instance.Text("PassLow")}: {Math.Round(low):0} {hz}\n" +
+                        $"{Loc.Instance.Text("PassHigh")}: {Math.Round(high):0} {hz}"
+                };
+                int presetIndex = i;
+                b.Click += BtnBwPreset_Click;
+                b.MouseRightButtonUp += (_, e) =>
+                {
+                    e.Handled = true;
+                    OpenBwPresetWindow(presetIndex);
+                };
+                BwPresetGrid.Children.Add(b);
             }
         }
 
         private void OpenBwPresetWindow(int idx)
         {
-            double curLow = Math.Clamp(_bwPresetLow[idx], 0, 14950);
-            double curHigh = Math.Clamp(_bwPresetHigh[idx], curLow + 50, 15000);
+            DemodMode mode = _demod.Mode;
+            int mi = (int)mode;
+            if (mi < 0 || mi >= _bwPresetLow.Length) return;
+            double[] lows = _bwPresetLow[mi];
+            double[] highs = _bwPresetHigh[mi];
+            if (idx < 0 || idx >= lows.Length) return;
+
+            double minHigh = MinBandwidthForMode(mode);
+            double curLow = Math.Clamp(lows[idx], 0, 14950);
+            double curHigh = Math.Clamp(highs[idx], Math.Max(minHigh, curLow + 50), 15000);
+            if (curLow > curHigh - 50) curLow = Math.Max(0, curHigh - 50);
             string hz = Loc.Instance.Text("Hz");
 
             var win = new Window
@@ -4076,7 +4088,7 @@ namespace SdrWpf
             var highLabel = new TextBlock { Margin = new Thickness(0, 14, 0, 4) };
             var highSlider = new Slider
             {
-                Minimum = Math.Min(15000, curLow + 50),
+                Minimum = Math.Min(15000, Math.Max(minHigh, curLow + 50)),
                 Maximum = 15000,
                 Value = curHigh,
                 SmallChange = 1,
@@ -4120,7 +4132,7 @@ namespace SdrWpf
                 }
                 updating = true;
                 int low = (int)Math.Round(lowSlider.Value);
-                double highMin = Math.Min(15000, low + 50);
+                double highMin = Math.Min(15000, Math.Max(minHigh, low + 50));
                 highSlider.Minimum = highMin;
                 if (highSlider.Value < highMin) highSlider.Value = highMin;
                 UpdateLabels();
@@ -4234,73 +4246,132 @@ namespace SdrWpf
             win.Closed += (_, _) =>
             {
                 int low = Math.Clamp((int)Math.Round(lowSlider.Value), 0, 14950);
-                int high = Math.Clamp((int)Math.Round(highSlider.Value), 200, 15000);
+                int high = Math.Clamp((int)Math.Round(highSlider.Value), (int)minHigh, 15000);
                 if (high < low + 50) high = Math.Min(15000, low + 50);
                 if (low > high - 50) low = Math.Max(0, high - 50);
 
-                _bwPresetLow[idx] = low;
-                _bwPresetHigh[idx] = high;
+                lows[idx] = low;
+                highs[idx] = high;
                 SaveBwPresetAssignments();
                 UpdateBwPresetButtons();
             };
             win.ShowDialog();
         }
 
+        private static double[][] CreateBwPresetBounds(bool high)
+        {
+            var all = new double[BwPresetDefaults.Length][];
+            for (int m = 0; m < all.Length; m++)
+            {
+                double[] d = BwPresetDefaults[m];
+                all[m] = new double[d.Length];
+                if (high)
+                {
+                    for (int i = 0; i < d.Length; i++)
+                        all[m][i] = d[i];
+                }
+            }
+            return all;
+        }
+
+        private static void ParseBwPresetAssignments(double[] target, string saved)
+        {
+            if (string.IsNullOrWhiteSpace(saved)) return;
+            string[] parts = saved.Split(',');
+            for (int i = 0; i < target.Length && i < parts.Length; i++)
+            {
+                if (double.TryParse(parts[i].Trim(), NumberStyles.Float,
+                                    CultureInfo.InvariantCulture, out double v))
+                    target[i] = v;
+            }
+        }
+
         private void SaveBwPresetAssignments()
         {
-            var lows = new string[_bwPresetLow.Length];
-            var highs = new string[_bwPresetHigh.Length];
-            for (int i = 0; i < lows.Length; i++)
+            for (int m = 0; m < BwPresetModes.Length; m++)
             {
-                lows[i] = Math.Round(_bwPresetLow[i]).ToString("0", CultureInfo.InvariantCulture);
-                highs[i] = Math.Round(_bwPresetHigh[i]).ToString("0", CultureInfo.InvariantCulture);
+                int mi = (int)BwPresetModes[m];
+                double[] lows = _bwPresetLow[mi];
+                double[] highs = _bwPresetHigh[mi];
+                var lowText = new string[lows.Length];
+                var highText = new string[highs.Length];
+                for (int i = 0; i < lows.Length; i++)
+                {
+                    lowText[i] = Math.Round(lows[i]).ToString("0", CultureInfo.InvariantCulture);
+                    highText[i] = Math.Round(highs[i]).ToString("0", CultureInfo.InvariantCulture);
+                }
+                string modeName = BwPresetModes[m].ToString();
+                IniFile.Set("UI", "BwPresetLowHz_" + modeName, string.Join(",", lowText));
+                IniFile.Set("UI", "BwPresetHighHz_" + modeName, string.Join(",", highText));
             }
-            IniFile.Set("UI", "BwPresetLowHz", string.Join(",", lows));
-            IniFile.Set("UI", "BwPresetHighHz", string.Join(",", highs));
         }
 
         private void LoadBwPresetAssignments()
         {
-            for (int i = 0; i < _bwPresetLow.Length; i++)
+            for (int m = 0; m < BwPresetModes.Length; m++)
             {
-                _bwPresetLow[i] = 0;
-                _bwPresetHigh[i] = BwPresetValues[i];
-            }
-
-            string savedLow = IniFile.Get("UI", "BwPresetLowHz", "");
-            string savedHigh = IniFile.Get("UI", "BwPresetHighHz", "");
-
-            if (!string.IsNullOrWhiteSpace(savedLow))
-            {
-                string[] parts = savedLow.Split(',');
-                for (int i = 0; i < _bwPresetLow.Length && i < parts.Length; i++)
+                int mi = (int)BwPresetModes[m];
+                double[] defaults = BwPresetDefaults[mi];
+                for (int i = 0; i < _bwPresetLow[mi].Length; i++)
                 {
-                    if (double.TryParse(parts[i].Trim(), NumberStyles.Float,
-                                        CultureInfo.InvariantCulture, out double v))
-                        _bwPresetLow[i] = v;
+                    _bwPresetLow[mi][i] = 0;
+                    _bwPresetHigh[mi][i] = defaults[i];
                 }
             }
 
-            if (!string.IsNullOrWhiteSpace(savedHigh))
+            bool[] loaded = new bool[BwPresetDefaults.Length];
+            for (int m = 0; m < BwPresetModes.Length; m++)
             {
-                string[] parts = savedHigh.Split(',');
-                for (int i = 0; i < _bwPresetHigh.Length && i < parts.Length; i++)
+                int mi = (int)BwPresetModes[m];
+                string modeName = BwPresetModes[m].ToString();
+                string savedLow = IniFile.Get("UI", "BwPresetLowHz_" + modeName, "");
+                string savedHigh = IniFile.Get("UI", "BwPresetHighHz_" + modeName, "");
+                if (string.IsNullOrWhiteSpace(savedLow) && string.IsNullOrWhiteSpace(savedHigh))
+                    continue;
+                ParseBwPresetAssignments(_bwPresetLow[mi], savedLow);
+                ParseBwPresetAssignments(_bwPresetHigh[mi], savedHigh);
+                loaded[mi] = true;
+            }
+
+            // Однократная миграция старых общих ключей [UI] BwPresetLowHz/BwPresetHighHz:
+            // при первом запуске дублируем их в LSB/USB/CW.
+            string oldLow = IniFile.Get("UI", "BwPresetLowHz", "");
+            string oldHigh = IniFile.Get("UI", "BwPresetHighHz", "");
+            bool migrated = false;
+            if (!string.IsNullOrWhiteSpace(oldLow) || !string.IsNullOrWhiteSpace(oldHigh))
+            {
+                double[] oldDefaultHigh = { 500, 2400, 2700, 3000, 6000, 10000 };
+                foreach (var mode in new[] { DemodMode.LSB, DemodMode.USB, DemodMode.CW })
                 {
-                    if (double.TryParse(parts[i].Trim(), NumberStyles.Float,
-                                        CultureInfo.InvariantCulture, out double v))
-                        _bwPresetHigh[i] = v;
+                    int mi = (int)mode;
+                    if (loaded[mi]) continue;
+                    for (int i = 0; i < _bwPresetLow[mi].Length && i < oldDefaultHigh.Length; i++)
+                    {
+                        _bwPresetLow[mi][i] = 0;
+                        _bwPresetHigh[mi][i] = oldDefaultHigh[i];
+                    }
+                    ParseBwPresetAssignments(_bwPresetLow[mi], oldLow);
+                    ParseBwPresetAssignments(_bwPresetHigh[mi], oldHigh);
+                    migrated = true;
                 }
             }
 
-            for (int i = 0; i < _bwPresetLow.Length; i++)
+            for (int m = 0; m < BwPresetModes.Length; m++)
             {
-                double low = Math.Clamp(_bwPresetLow[i], 0, 14950);
-                double high = Math.Clamp(_bwPresetHigh[i], 200, 15000);
-                if (high < low + 50) high = Math.Min(15000, low + 50);
-                if (low > high - 50) low = Math.Max(0, high - 50);
-                _bwPresetLow[i] = low;
-                _bwPresetHigh[i] = high;
+                int mi = (int)BwPresetModes[m];
+                double minHigh = MinBandwidthForMode(BwPresetModes[m]);
+                for (int i = 0; i < _bwPresetLow[mi].Length; i++)
+                {
+                    double low = Math.Clamp(_bwPresetLow[mi][i], 0, 14950);
+                    double high = Math.Clamp(_bwPresetHigh[mi][i], minHigh, 15000);
+                    if (high < low + 50) high = Math.Min(15000, low + 50);
+                    if (low > high - 50) low = Math.Max(0, high - 50);
+                    _bwPresetLow[mi][i] = low;
+                    _bwPresetHigh[mi][i] = high;
+                }
             }
+
+            if (migrated) SaveBwPresetAssignments();
         }
 
         // ==================================================================
@@ -4594,7 +4665,7 @@ namespace SdrWpf
 
             if (_demod.Mode == DemodMode.CW)
             {
-                float width = (float)Math.Clamp(highHz - lowHz, 200.0, 1000.0);
+                float width = (float)Math.Clamp(highHz - lowHz, 50.0, 1000.0);
                 float pitch = (float)Math.Clamp((lowHz + highHz) * 0.5, 300.0, 1000.0);
                 _demod.BandwidthHz = width;
                 _demod.CwPitchHz = pitch;
@@ -6845,7 +6916,7 @@ namespace SdrWpf
                 case DemodMode.CW:
                 {
                     double pitch = Math.Clamp(_demod.CwPitchHz, 200f, 1200.0);
-                    double width = Math.Clamp(_demod.BandwidthHz, 200f, 1000f);
+                    double width = Math.Clamp(_demod.BandwidthHz, 50f, 1000f);
                     double half = width / 2.0;
                     left = _demod.CenterHz + Math.Max(0.0, pitch - half);
                     right = _demod.CenterHz + pitch + half;
@@ -6895,7 +6966,7 @@ namespace SdrWpf
                 case DemodMode.CW:
                     {
                         double pitch = Math.Clamp(_demod.CwPitchHz, 200f, 1200.0);
-                        double width = Math.Clamp(_demod.BandwidthHz, 200f, 1000f);
+                        double width = Math.Clamp(_demod.BandwidthHz, 50f, 1000f);
                         double half = width / 2.0;
                         double left = _demod.CenterHz + Math.Max(0.0, pitch - half);
                         double right = _demod.CenterHz + pitch + half;
@@ -7246,7 +7317,7 @@ namespace SdrWpf
                     case DemodMode.CW:
                         {
                             double pitch = Math.Clamp(_demod.CwPitchHz, 200.0, 1200.0);
-                            double width = Math.Clamp(_demod.BandwidthHz, 200.0, 1000.0);
+                            double width = Math.Clamp(_demod.BandwidthHz, 50.0, 1000.0);
                             double half = width / 2.0;
                             left = center + Math.Max(0.0, pitch - half);
                             right = center + pitch + half;
@@ -7449,6 +7520,7 @@ namespace SdrWpf
 
                 _modeSeen = true;
 
+                UpdateBwPresetButtons();
                 HighlightMode(m);
                 UpdateDemodLabels();
                 UpdateDemodBand();
@@ -7457,18 +7529,22 @@ namespace SdrWpf
             }
         }
 
+        private static float MinBandwidthForMode(DemodMode mode) =>
+            mode == DemodMode.CW ? 50f : 200f;
+
         private void ApplyModeBandwidth(DemodMode mode)
         {
             float bw = mode switch
             {
                 DemodMode.AM => 6000f,
-                DemodMode.FM => _fmNarrow ? 6000f : 12500f,
+                DemodMode.FM => 12500f,
                 DemodMode.CW => 500f,
                 _ => 2700f
             };
 
             if (SldBw == null) return;
 
+            SldBw.Minimum = MinBandwidthForMode(mode);
             bw = (float)Math.Clamp(bw, SldBw.Minimum, SldBw.Maximum);
 
             if (Math.Abs(SldBw.Value - bw) < 0.5)
@@ -7499,12 +7575,6 @@ namespace SdrWpf
                 b.Foreground = active ? Brushes.White : (Brush)FindResource("TextBrush");
             }
 
-            // Кнопка FM показывает выбранную полосу: FM (широкая) / FMN (узкая)
-            foreach (var child in ModeButtons.Children)
-            {
-                if (child is Button fb && fb.Tag is string ftag && ftag == "FM")
-                    fb.Content = (mode == DemodMode.FM && _fmNarrow) ? "FMN" : "FM";
-            }
         }
 
         private void UpdateDemodLabels()
@@ -8074,6 +8144,7 @@ namespace SdrWpf
 
             double savedBw = IniFile.GetDouble("Demod", "Bandwidth", 2700);
             if (!hasDemodMode) savedBw = 2700; // старый INI без моды — полоса по умолчанию USB
+            SldBw.Minimum = MinBandwidthForMode(_demod.Mode);
             SldBw.Value = savedBw;
             _modeSeen = hasDemodMode;
             SldVolume.Value = IniFile.GetDouble("Demod", "Volume", 50);
@@ -8086,9 +8157,6 @@ namespace SdrWpf
             _demod.SquelchEnabled = ChkSquelch.IsChecked == true;
             SldSquelch.IsEnabled = _demod.SquelchEnabled;
             _demod.SquelchThresholdDb = (float)SldSquelch.Value;
-
-            // FM: узкая полоса (FMN) — запоминаем выбор
-            _fmNarrow = IniFile.GetInt("Demod", "FmNarrow", 0) != 0;
 
             _demod.AgcAttackMs = (float)Math.Clamp(IniFile.GetDouble("Demod", "AgcAttackMs", 10), 5, 500);
             _demod.AgcDecayMs = (float)Math.Clamp(IniFile.GetDouble("Demod", "AgcDecayMs", 500), 5, 500);
@@ -8231,7 +8299,6 @@ namespace SdrWpf
             IniFile.Set("Demod", "Mute", _demod.Mute ? 1 : 0);
             IniFile.Set("Demod", "Squelch", _demod.SquelchEnabled ? 1 : 0);
             IniFile.Set("Demod", "SquelchDb", _demod.SquelchThresholdDb);
-            IniFile.Set("Demod", "FmNarrow", _fmNarrow ? 1 : 0);
         }
 
         private void Window_Closing(object? sender, System.ComponentModel.CancelEventArgs e)

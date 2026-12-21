@@ -279,29 +279,11 @@
                                             SmallChange="10" ValueChanged="SldBwLow_Changed"/>
 
                                     <TextBlock x:Name="LblBw" Style="{StaticResource Label}" Margin="0,4,0,0"/>
-                                    <Slider x:Name="SldBw" Minimum="200" Maximum="15000" Value="2700"
+                                    <Slider x:Name="SldBw" Minimum="50" Maximum="15000" Value="2700"
                                             ValueChanged="SldBw_Changed"/>
 
-                                    <UniformGrid x:Name="BwPresetGrid" Columns="6" Margin="0,6,0,0">
-                                        <Button Content="500" Tag="500" Click="BtnBwPreset_Click"
-                                                Style="{StaticResource FlatButton}" Padding="0" Height="26"
-                                                FontSize="11" Margin="0,0,2,0"/>
-                                        <Button Content="2.4k" Tag="2400" Click="BtnBwPreset_Click"
-                                                Style="{StaticResource FlatButton}" Padding="0" Height="26"
-                                                FontSize="11" Margin="0,0,2,0"/>
-                                        <Button Content="2.7k" Tag="2700" Click="BtnBwPreset_Click"
-                                                Style="{StaticResource FlatButton}" Padding="0" Height="26"
-                                                FontSize="11" Margin="0,0,2,0"/>
-                                        <Button Content="3k" Tag="3000" Click="BtnBwPreset_Click"
-                                                Style="{StaticResource FlatButton}" Padding="0" Height="26"
-                                                FontSize="11" Margin="0,0,2,0"/>
-                                        <Button Content="6k" Tag="6000" Click="BtnBwPreset_Click"
-                                                Style="{StaticResource FlatButton}" Padding="0" Height="26"
-                                                FontSize="11" Margin="0,0,2,0"/>
-                                        <Button Content="10k" Tag="10000" Click="BtnBwPreset_Click"
-                                                Style="{StaticResource FlatButton}" Padding="0" Height="26"
-                                                FontSize="11"/>
-                                    </UniformGrid>
+                                    <!-- ?????? ????????????? ?????? ???????? ??????????? ??? ??????? ???? -->
+                                    <UniformGrid x:Name="BwPresetGrid" Columns="6" Margin="0,6,0,0"/>
 
                                     <TextBlock x:Name="LblCwPitch" Style="{StaticResource Label}" Margin="0,8,0,0"/>
                                     <Slider x:Name="SldCwPitch" Minimum="300" Maximum="1000" Value="600"
