@@ -203,7 +203,7 @@ namespace SdrWpf.Controls
 
             if (centerSymmetric)
             {
-                // Зеркальный спектр (AM): только внешние края ±hi, перемещения всей полосы нет
+                // Зеркальный спектр (AM/FM): только внешние края ±hi, перемещения всей полосы нет
                 if (_audioPassLo > 0.001) return 0;
 
                 float centerX = dataLeft + span * 0.5f;
@@ -268,8 +268,8 @@ namespace SdrWpf.Controls
 
                         if (centerSymmetric && (_dragEdge == 1 || _dragEdge == 2))
                         {
-                            // AM: тянем любой из зеркальных краёв ±hi — меняем верхнюю
-                            // границу аудио-полосы (нижняя остаётся 0), полоса симметрична.
+                            // AM/FM: тянем любой из зеркальных краёв ±hi — меняем ширину
+                            // полосы (нижняя граница остаётся 0), полоса симметрична.
                             double pos = (x - dataLeft) / span - 0.5;
                             double hz = Math.Abs(pos) * 2.0 * maxFreq;
                             _audioPassLo = 0.0;
@@ -278,7 +278,18 @@ namespace SdrWpf.Controls
                         else if (!centerSymmetric)
                         {
                             double hz = (x - dataLeft) / span * maxFreq;
-                            if (_dragEdge == 1)
+                            if (_showCwPitchLine && (_dragEdge == 1 || _dragEdge == 2))
+                            {
+                                // CW: ширина полосы меняется симметрично относительно
+                                // питча; сам питч при перетаскивании края не смещается.
+                                double pitch = Math.Clamp(_cwPitchLineHz, 0.0, maxFreq);
+                                double maxHalf = Math.Min(500.0, Math.Min(pitch, maxFreq - pitch));
+                                double half = Math.Clamp(Math.Abs(hz - pitch), 25.0,
+                                                         Math.Max(25.0, maxHalf));
+                                _audioPassLo = Math.Max(0.0, pitch - half);
+                                _audioPassHi = Math.Min(maxFreq, pitch + half);
+                            }
+                            else if (_dragEdge == 1)
                             {
                                 double lo = Math.Clamp(hz, 0.0, Math.Max(0.0, _audioPassHi - 50.0));
                                 _audioPassLo = lo;
@@ -395,7 +406,7 @@ namespace SdrWpf.Controls
 
         /// <summary>
         /// Разрешено ли перетаскивание границ/полосы пропускания аудио-спектра.
-        /// Для FM и TX выключается: полоса только отображается.
+        /// Для TX выключается: полоса только отображается.
         /// </summary>
         public bool AudioPassbandInteractive
         {
@@ -824,8 +835,9 @@ namespace SdrWpf.Controls
 
                     canvas.DrawLine(x, 0, x, h, gridPaint);
 
-                    string label = Math.Abs(f) < 1e-6 ? "0"
-                                 : f > 0 ? $"+{f / 1000:F0}k" : $"{f / 1000:F0}k";
+                    string label = Math.Abs(f) < 1e-6
+                        ? "0"
+                        : (f > 0 ? "+" : "") + NumText.Format(f / 1000.0, "F0", 0) + "k";
                     DrawTextOnBackdrop(canvas, label, x, h - 3, textPaint, centered: true);
                 }
             }
@@ -848,7 +860,7 @@ namespace SdrWpf.Controls
 
                     string label = Math.Abs(f) < 0.5
                         ? "0"
-                        : f > 0 ? $"+{f / 1000:F0}k" : $"{f / 1000:F0}k";
+                        : (f > 0 ? "+" : "") + NumText.Format(f / 1000.0, "F0", 0) + "k";
                     DrawTextOnBackdrop(canvas, label, x, h - 3, textPaint, centered: true);
                 }
             }
@@ -1154,12 +1166,12 @@ namespace SdrWpf.Controls
                 }
 
                 string freqText = Math.Abs(freq) < 1000
-                    ? $"{freq,7:F0} Hz"
-                    : $"{freq / 1000.0,6:+0.0;-0.0;0} kHz";
+                    ? NumText.Format(freq, "F0", 0).PadLeft(7) + " Hz"
+                    : NumText.Format(freq / 1000.0, "+0.0;-0.0;0", 1).PadLeft(6) + " kHz";
 
                 // Поля фиксированной ширины — строка не меняет длину,
                 // подложка/текст не дрожат при изменении цифр
-                string text = $"Freq: {freqText}   Level: {cursorDb,6:F1} dB (Sig. {level,6:F1} dB)";
+                string text = $"Freq: {freqText}   Level: {NumText.Format(cursorDb, "F1", 1).PadLeft(6)} dB (Sig. {NumText.Format(level, "F1", 1).PadLeft(6)} dB)";
 
                 using var pointPaint = new SKPaint
                 {

@@ -64,6 +64,10 @@ namespace SdrWpf
         private int _audioSmooth;
         private double _wfHistorySec = 10.0;   // глубина истории водопада, с
         private float _audioRef = -80f, _audioRange = 80f;
+        // Уровни и ширина окна аудио-спектра хранятся отдельно для каждой моды.
+        private readonly float[] _audioRefByMode = new float[5];
+        private readonly float[] _audioRangeByMode = new float[5];
+        private readonly double[] _audioSpanByMode = new double[5];
         private bool _audioFill = true;
         private bool _audioHoldEnabled;
         private bool _audioScopeAuto = true;
@@ -75,7 +79,6 @@ namespace SdrWpf
         // Полоса пропускания: нижняя граница (НЧ-срез) и назначения кнопок-пресетов
         private float _passLowHz;
         private bool _passInit = true;
-        private bool _cwPitchDragging;
         private bool _bwDragging;
         private bool _bwLowDragging;
         private bool _audioScopeTimeDragging;
@@ -97,7 +100,7 @@ namespace SdrWpf
             new double[] { 1800, 2400, 2700, 3000, 3200, 3400 }, // LSB
             new double[] { 1800, 2400, 2700, 3000, 3200, 3400 }, // USB
             new double[] { 50, 100, 250, 300, 400, 500 },        // CW
-            new double[] { 12500, 6000 },                         // FM: широкая / узкая
+            new double[] { 6000, 12500 },                         // FM: узкая / широкая
             new double[] { 6000, 8000, 10000 }                    // AM
         };
         private readonly double[][] _bwPresetLow = CreateBwPresetBounds(false);
@@ -471,7 +474,7 @@ namespace SdrWpf
             SpectrumQ.MouseLeftButtonDown += SpectrumQ_DoubleClick;
 
             // Все слайдеры: колесо ±1, клик по дорожке ±10 (полоса — ±100)
-            foreach (var slider in new[] { SldBw, SldBwLow, SldCwPitch, SldVolume, SldSquelch, SldWfRef, SldWfRange, SldSpecRef, SldSpecRange, SldSpecSmooth, SldIqRef, SldIqRange, SldAudioSpan, SldAudioRef, SldAudioRange, SldAudioSmooth, SldAudioScopeTime, SldAudioScopeSens, SldWfHistory, SldScopeTime, SldScopeSens, SldTrigLevel, SldAgcAttack, SldAgcDecay, SldNnr })
+            foreach (var slider in new[] { SldBw, SldBwLow, SldVolume, SldSquelch, SldWfRef, SldWfRange, SldSpecRef, SldSpecRange, SldSpecSmooth, SldIqRef, SldIqRange, SldAudioSpan, SldAudioRef, SldAudioRange, SldAudioSmooth, SldAudioScopeTime, SldAudioScopeSens, SldWfHistory, SldScopeTime, SldScopeSens, SldTrigLevel, SldAgcAttack, SldAgcDecay, SldNnr })
             {
                 slider.PreviewMouseWheel += Slider_PreviewMouseWheel;
                 slider.PreviewMouseLeftButtonDown += Slider_PreviewMouseLeftButtonDown;
@@ -1523,7 +1526,7 @@ namespace SdrWpf
                 if (_txTick > 0 && Math.Abs(_txTick - 8000) > 200)
                     extra += $"  TICK {_txTick,5}";
             }
-            AudioSpectrum.SetInfo($"{src} | Peak {peak,6:F1} dBFS  {peakFreq,7:F0} Hz{extra}");
+            AudioSpectrum.SetInfo($"{src} | Peak {NumText.Format(peak, "F1", 1).PadLeft(6)} dBFS  {NumText.Format(peakFreq, "F0", 0).PadLeft(7)} Hz{extra}");
 
             UpdateAudioPassband();
             AudioScope.InvalidateVisual();
@@ -1567,8 +1570,9 @@ namespace SdrWpf
                     break;
 
                 case DemodMode.FM:
+                    // FM: канал ±Bandwidth/2 (как у AM — полоса симметрична).
                     lo = 0.0;
-                    hi = 3000.0;
+                    hi = Math.Clamp(bw * 0.5, 100.0, 20000.0);
                     break;
 
                 default:
@@ -1584,10 +1588,10 @@ namespace SdrWpf
                            _demod.Mode == DemodMode.CW;
 
             // Спектр симметричный ± с нулём по центру для AM/FM.
-            // Перетаскивание: SSB/CW — края и вся полоса; AM — только края
-            // (меняют полосу AM); FM — полоса только отображается.
+            // Перетаскивание: SSB/CW — края и вся полоса; AM/FM — только края
+            // (меняют ширину полосы BandwidthHz).
             AudioSpectrum.CenterSymmetric = isAm || isFm;
-            AudioSpectrum.AudioPassbandInteractive = isSsbCw || isAm;
+            AudioSpectrum.AudioPassbandInteractive = isSsbCw || isAm || isFm;
             AudioSpectrum.AudioPassbandMovable = isSsbCw;
             AudioSpectrum.SetAudioPassband(true, lo, hi);
             AudioSpectrum.SetCwPitchLine(_demod.Mode == DemodMode.CW, _demod.CwPitchHz);
@@ -1651,9 +1655,9 @@ namespace SdrWpf
                 LblAudioSmooth == null || LblAudioScopeTime == null || LblAudioScopeSens == null)
                 return;
 
-            LblAudioSpan.Text = $"{Loc.Instance.Text("AudioSpan")}: {_audioSpanKhz:F1} kHz";
-            LblAudioRef.Text = $"{Loc.Instance.Text("Level")}: {_audioRef:F0} dB";
-            LblAudioRange.Text = $"{Loc.Instance.Text("Range")}: {_audioRange:F0} dB";
+            LblAudioSpan.Text = $"{Loc.Instance.Text("AudioSpan")}: {NumText.Format(_audioSpanKhz, "F1", 1)} kHz";
+            LblAudioRef.Text = $"{Loc.Instance.Text("Level")}: {NumText.Format(_audioRef, "F0", 0)} dB";
+            LblAudioRange.Text = $"{Loc.Instance.Text("Range")}: {NumText.Format(_audioRange, "F0", 0)} dB";
             LblAudioSmooth.Text = $"{Loc.Instance.Text("SpecSmooth")}: {_audioSmooth}%";
 
             double t = AudioTimePerDivMs(_audioScopeTime);
@@ -1699,9 +1703,11 @@ namespace SdrWpf
             }
 
             _audioSpanKhz = Math.Clamp(e.NewValue, 1.0, 20.0);
+            _audioSpanByMode[(int)_demod.Mode] = _audioSpanKhz;
             AudioSpectrum.SetFrequencySpan(_audioSpanKhz * 1000.0);
             UpdateAudioLabels();
             IniFile.Set("UI", "AudioSpanKHz", _audioSpanKhz);
+            IniFile.Set("UI", "AudioSpanKHz_" + _demod.Mode, _audioSpanKhz);
         }
 
         private void CmbAudioFft_SelectionChanged(object sender, SelectionChangedEventArgs e)
@@ -1721,8 +1727,10 @@ namespace SdrWpf
             if (_audioInit) return;
             if (SnapWhileDragging(SldAudioRef, _audioRefDragging, e.NewValue, 10.0)) return;
             _audioRef = (float)e.NewValue;
+            _audioRefByMode[(int)_demod.Mode] = _audioRef;
             UpdateAudioLabels();
             IniFile.Set("UI", "AudioRef", _audioRef);
+            IniFile.Set("UI", "AudioRef_" + _demod.Mode, _audioRef);
         }
 
         private void SldAudioRange_Changed(object sender, RoutedPropertyChangedEventArgs<double> e)
@@ -1730,8 +1738,36 @@ namespace SdrWpf
             if (_audioInit) return;
             if (SnapWhileDragging(SldAudioRange, _audioRangeDragging, e.NewValue, 10.0)) return;
             _audioRange = (float)e.NewValue;
+            _audioRangeByMode[(int)_demod.Mode] = _audioRange;
             UpdateAudioLabels();
             IniFile.Set("UI", "AudioRange", _audioRange);
+            IniFile.Set("UI", "AudioRange_" + _demod.Mode, _audioRange);
+        }
+
+        private void ApplyAudioLevelsForMode()
+        {
+            int mi = (int)_demod.Mode;
+            if (mi < 0 || mi >= _audioRefByMode.Length) return;
+
+            _audioRef = _audioRefByMode[mi];
+            _audioRange = _audioRangeByMode[mi];
+            _audioSpanKhz = _audioSpanByMode[mi];
+
+            bool old = _audioInit;
+            _audioInit = true;
+            try
+            {
+                if (SldAudioRef != null) SldAudioRef.Value = _audioRef;
+                if (SldAudioRange != null) SldAudioRange.Value = _audioRange;
+                if (SldAudioSpan != null) SldAudioSpan.Value = _audioSpanKhz;
+            }
+            finally
+            {
+                _audioInit = old;
+            }
+            if (AudioSpectrum != null)
+                AudioSpectrum.SetFrequencySpan(_audioSpanKhz * 1000.0);
+            UpdateAudioLabels();
         }
 
         private void SldAudioSmooth_Changed(object sender, RoutedPropertyChangedEventArgs<double> e)
@@ -1931,9 +1967,11 @@ namespace SdrWpf
                     var (aPeak, aFreq, _) = DSP.AnalyzeRealSpectrum(iSpec, fs);
                     smLevel = aPeak;
                     smPeak = aPeak;
-                    Spectrum.SetInfo($"USB audio | Peak {aPeak,6:F1} dB | {aFreq,7:F0} Hz");
-                    SpectrumI.SetInfo($"Audio Peak {aPeak,6:F1} dB  {aFreq,7:F0} Hz");
-                    SpectrumQ.SetInfo($"Audio Peak {aPeak,6:F1} dB  {aFreq,7:F0} Hz");
+                    string aPeakText = NumText.Format(aPeak, "F1", 1).PadLeft(6);
+                    string aFreqText = NumText.Format(aFreq, "F0", 0).PadLeft(7);
+                    Spectrum.SetInfo($"USB audio | Peak {aPeakText} dB | {aFreqText} Hz");
+                    SpectrumI.SetInfo($"Audio Peak {aPeakText} dB  {aFreqText} Hz");
+                    SpectrumQ.SetInfo($"Audio Peak {aPeakText} dB  {aFreqText} Hz");
                 }
                 else
                 {
@@ -1945,12 +1983,14 @@ namespace SdrWpf
                     smPeak = peakInBand;
                     smLevel = _smModeRms ? RmsInDemodBand(full, fs) : peakInBand;
 
+                    string bwText = NumText.Format(_demod.BandwidthHz, "0", 0).PadLeft(5);
+                    string centerText = NumText.Format(_demod.CenterHz, "+0;-0;0", 0).PadLeft(6);
                     Spectrum.SetInfo(
-                        $"Mode: {_demod.Mode,-3} | BW: {_demod.BandwidthHz,5:0} Hz | Freq: {_demod.CenterHz,6:+0;-0;0} Hz\n" +
-                        $"Peak in BW: {peakInBand,6:F1} dB | {ConvertToSMeter(peakInBand).PadRight(6)}");
+                        $"Mode: {_demod.Mode,-3} | BW: {bwText} Hz | Freq: {centerText} Hz\n" +
+                        $"Peak in BW: {NumText.Format(peakInBand, "F1", 1).PadLeft(6)} dB | {ConvertToSMeter(peakInBand).PadRight(6)}");
 
-                    SpectrumI.SetInfo($"I  Peak {iPeak,6:F1} dB  {iFreq,7:F0} Hz  SNR {iSnr,5:F1} dB");
-                    SpectrumQ.SetInfo($"Q  Peak {qPeak,6:F1} dB  {qFreq,7:F0} Hz  SNR {qSnr,5:F1} dB");
+                    SpectrumI.SetInfo($"I  Peak {NumText.Format(iPeak, "F1", 1).PadLeft(6)} dB  {NumText.Format(iFreq, "F0", 0).PadLeft(7)} Hz  SNR {NumText.Format(iSnr, "F1", 1).PadLeft(5)} dB");
+                    SpectrumQ.SetInfo($"Q  Peak {NumText.Format(qPeak, "F1", 1).PadLeft(6)} dB  {NumText.Format(qFreq, "F0", 0).PadLeft(7)} Hz  SNR {NumText.Format(qSnr, "F1", 1).PadLeft(5)} dB");
                 }
 
                 UpdateSMeter(smLevel, smPeak);
@@ -1978,7 +2018,7 @@ namespace SdrWpf
                     else if (got > 0 && _diagCount < 3)
                     {
                         _diagCount++;
-                        Log($"данные: {got} отсч./2с, пик {peak:0.0} дБ, fs {fs:0}");
+                        Log($"данные: {got} отсч./2с, пик {NumText.Format(peak, "0.0", 1)} дБ, fs {NumText.Format(fs, "0", 0)}");
                     }
                 }
             }
@@ -2079,15 +2119,15 @@ namespace SdrWpf
             string range = Loc.Instance.Text("Range");
             string db = Loc.Instance.Text("Db");
 
-            LblWfRef.Text = $"{level}: {_wfRef:0} {db}";
-            LblWfRange.Text = $"{range}: {_wfRange:0} {db}";
+            LblWfRef.Text = $"{level}: {NumText.Format(_wfRef, "0", 0)} {db}";
+            LblWfRange.Text = $"{range}: {NumText.Format(_wfRange, "0", 0)} {db}";
 
-            LblSpecRef.Text = $"{level}: {_specRef:0} {db}";
-            LblSpecRange.Text = $"{range}: {_specRange:0} {db}";
+            LblSpecRef.Text = $"{level}: {NumText.Format(_specRef, "0", 0)} {db}";
+            LblSpecRange.Text = $"{range}: {NumText.Format(_specRange, "0", 0)} {db}";
             LblSpecSmooth.Text = $"{Loc.Instance.Text("SpecSmooth")}: {_specSmooth}%";
 
-            LblIqRef.Text = $"{level}: {_iqRef:0} {db}";
-            LblIqRange.Text = $"{range}: {_iqRange:0} {db}";
+            LblIqRef.Text = $"{level}: {NumText.Format(_iqRef, "0", 0)} {db}";
+            LblIqRange.Text = $"{range}: {NumText.Format(_iqRange, "0", 0)} {db}";
         }
 
         // ==================================================================
@@ -3701,7 +3741,7 @@ namespace SdrWpf
                         if (DateTime.Now >= _ampHoldUntil && DateTime.Now >= _ampEditUntil &&
                             !TxtAmp.IsKeyboardFocusWithin &&
                             double.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out double amp))
-                            TxtAmp.Text = amp.ToString("F3", CultureInfo.CurrentCulture);
+                            TxtAmp.Text = NumText.Format(amp, "F3", 3);
                         break;
 
                     case "AMPC":
@@ -3712,7 +3752,7 @@ namespace SdrWpf
                         if (DateTime.Now >= _phHoldUntil && DateTime.Now >= _phEditUntil &&
                             !TxtPh.IsKeyboardFocusWithin &&
                             double.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out double ph))
-                            TxtPh.Text = ph.ToString("F4", CultureInfo.CurrentCulture);
+                            TxtPh.Text = NumText.Format(ph, "F4", 4);
                         break;
 
                     case "PHC":
@@ -3817,20 +3857,32 @@ namespace SdrWpf
         // ==================================================================
         // Демодуляция
         // ==================================================================
+        private static float MaxBandwidthForMode(DemodMode mode) => mode switch
+        {
+            DemodMode.CW => 1000f,
+            DemodMode.AM => 10000f,
+            DemodMode.FM => 12500f,
+            _ => 3500f
+        };
+
         private void SyncPassbandSliders()
         {
-            if (SldBwLow == null || SldCwPitch == null) return;
-            if (SldBw != null) SldBw.Minimum = MinBandwidthForMode(_demod.Mode);
+            if (SldBwLow == null) return;
+            if (SldBw != null)
+            {
+                SldBw.Minimum = MinBandwidthForMode(_demod.Mode);
+                SldBw.Maximum = MaxBandwidthForMode(_demod.Mode);
+            }
 
             bool old = _passInit;
             _passInit = true;
             try
             {
-                float high = Math.Max(MinBandwidthForMode(_demod.Mode), _demod.BandwidthHz);
+                float high = Math.Clamp(_demod.BandwidthHz, MinBandwidthForMode(_demod.Mode),
+                                        MaxBandwidthForMode(_demod.Mode));
                 float maxLow = Math.Max(0f, high - 50f);
                 SldBwLow.Maximum = maxLow;
                 SldBwLow.Value = Math.Clamp(_passLowHz, 0f, maxLow);
-                SldCwPitch.Value = Math.Clamp(_demod.CwPitchHz, 300f, 1000f);
             }
             finally
             {
@@ -3852,7 +3904,8 @@ namespace SdrWpf
                 }
             }
 
-            float high = Math.Max(MinBandwidthForMode(_demod.Mode), (float)e.NewValue);
+            float high = (float)Math.Clamp(e.NewValue, MinBandwidthForMode(_demod.Mode),
+                                           MaxBandwidthForMode(_demod.Mode));
             _demod.BandwidthHz = high;
 
             float maxLow = Math.Max(0f, high - 50f);
@@ -3862,6 +3915,7 @@ namespace SdrWpf
             UpdateDemodLabels();
             UpdateDemodBand();
             UpdateAudioPassband();
+            UpdateBwPresetHighlight();
         }
 
         private void SldBwLow_Changed(object sender, RoutedPropertyChangedEventArgs<double> e)
@@ -3889,33 +3943,11 @@ namespace SdrWpf
             UpdateDemodBand();
             UpdateAudioPassband();
             IniFile.Set("Demod", "PassLowHz", _passLowHz);
-        }
-
-        private void SldCwPitch_Changed(object sender, RoutedPropertyChangedEventArgs<double> e)
-        {
-            if (_passInit) return;
-
-            // При перетаскивании бегунка — шаг 10 Гц.
-            if (_cwPitchDragging)
-            {
-                double snapped = Math.Clamp(Math.Round(e.NewValue / 10.0) * 10.0,
-                                            SldCwPitch.Minimum, SldCwPitch.Maximum);
-                if (Math.Abs(snapped - e.NewValue) > 0.001)
-                {
-                    SldCwPitch.Value = snapped;
-                    return;
-                }
-            }
-
-            _demod.CwPitchHz = (float)Math.Clamp(e.NewValue, 300f, 1000f);
-            UpdateDemodLabels();
-            UpdateAudioPassband();
-            IniFile.Set("Demod", "CwPitchHz", _demod.CwPitchHz);
+            UpdateBwPresetHighlight();
         }
 
         private void AttachCwPitchDragSnap()
         {
-            AttachSliderDragSnap(SldCwPitch, v => _cwPitchDragging = v);
             AttachSliderDragSnap(SldBw, v => _bwDragging = v);
             AttachSliderDragSnap(SldBwLow, v => _bwLowDragging = v);
             AttachSliderDragSnap(SldAudioScopeTime, v => _audioScopeTimeDragging = v);
@@ -3966,10 +3998,17 @@ namespace SdrWpf
             if (mi < 0 || mi >= _bwPresetLow.Length) return;
             if (idx < 0 || idx >= _bwPresetLow[mi].Length) return;
 
+            ApplyBandwidthPreset(_bwPresetLow[mi][idx], _bwPresetHigh[mi][idx]);
+        }
+
+        private void ApplyBandwidthPreset(double rawLow, double rawHigh)
+        {
+            DemodMode mode = _demod.Mode;
             float minBw = MinBandwidthForMode(mode);
-            float low = (float)Math.Clamp(_bwPresetLow[mi][idx], 0, 14950);
-            float high = (float)Math.Clamp(_bwPresetHigh[mi][idx], minBw, 15000);
-            if (high < low + 50f) high = Math.Min(15000f, low + 50f);
+            float maxBw = MaxBandwidthForMode(mode);
+            float low = (float)Math.Clamp(rawLow, 0, 14950);
+            float high = (float)Math.Clamp(rawHigh, minBw, maxBw);
+            if (high < low + 50f) high = Math.Min(maxBw, low + 50f);
             if (low > high - 50f) low = Math.Max(0f, high - 50f);
 
             _passLowHz = low;
@@ -3986,6 +4025,7 @@ namespace SdrWpf
             UpdateAudioPassband();
             IniFile.Set("Demod", "PassLowHz", low);
             IniFile.Set("Demod", "Bandwidth", high);
+            UpdateBwPresetHighlight();
         }
 
         private void InitBwPresetButtons()
@@ -4041,6 +4081,39 @@ namespace SdrWpf
                 };
                 BwPresetGrid.Children.Add(b);
             }
+
+            UpdateBwPresetHighlight();
+        }
+
+        private bool IsBwPresetActive(double low, double high)
+        {
+            if (Math.Abs(_demod.BandwidthHz - high) >= 1.0) return false;
+            if (_demod.Mode is DemodMode.LSB or DemodMode.USB)
+                return Math.Abs(_passLowHz - low) < 1.0;
+            return true;
+        }
+
+        private void UpdateBwPresetHighlight()
+        {
+            if (BwPresetGrid == null) return;
+
+            int mi = (int)_demod.Mode;
+            if (mi < 0 || mi >= _bwPresetLow.Length) return;
+            double[] lows = _bwPresetLow[mi];
+            double[] highs = _bwPresetHigh[mi];
+
+            Brush activeBg = (Brush)FindResource("AccentDarkBrush");
+            Brush inactiveBg = (Brush)FindResource("PanelAltBrush");
+            Brush inactiveFg = (Brush)FindResource("TextBrush");
+
+            foreach (var child in BwPresetGrid.Children)
+            {
+                if (child is not Button b || b.Tag is not int idx) continue;
+                bool active = idx >= 0 && idx < highs.Length &&
+                              IsBwPresetActive(lows[idx], highs[idx]);
+                b.Background = active ? activeBg : inactiveBg;
+                b.Foreground = active ? Brushes.White : inactiveFg;
+            }
         }
 
         private void OpenBwPresetWindow(int idx)
@@ -4052,9 +4125,12 @@ namespace SdrWpf
             double[] highs = _bwPresetHigh[mi];
             if (idx < 0 || idx >= lows.Length) return;
 
+            bool isCw = mode == DemodMode.CW;
+            bool showLow = mode is DemodMode.LSB or DemodMode.USB;
             double minHigh = MinBandwidthForMode(mode);
+            double maxHigh = MaxBandwidthForMode(mode);
             double curLow = Math.Clamp(lows[idx], 0, 14950);
-            double curHigh = Math.Clamp(highs[idx], Math.Max(minHigh, curLow + 50), 15000);
+            double curHigh = Math.Clamp(highs[idx], Math.Max(minHigh, curLow + 50), maxHigh);
             if (curLow > curHigh - 50) curLow = Math.Max(0, curHigh - 50);
             string hz = Loc.Instance.Text("Hz");
 
@@ -4085,11 +4161,11 @@ namespace SdrWpf
                 IsMoveToPointEnabled = false,
             };
 
-            var highLabel = new TextBlock { Margin = new Thickness(0, 14, 0, 4) };
+            var highLabel = new TextBlock { Margin = new Thickness(0, showLow ? 14 : 0, 0, 4) };
             var highSlider = new Slider
             {
-                Minimum = Math.Min(15000, Math.Max(minHigh, curLow + 50)),
-                Maximum = 15000,
+                Minimum = Math.Min(maxHigh, Math.Max(minHigh, curLow + 50)),
+                Maximum = maxHigh,
                 Value = curHigh,
                 SmallChange = 1,
                 LargeChange = 10,
@@ -4098,23 +4174,65 @@ namespace SdrWpf
 
             var widthLabel = new TextBlock { Margin = new Thickness(0, 14, 0, 0) };
 
-            root.Children.Add(lowLabel);
-            root.Children.Add(lowSlider);
+            TextBlock? pitchLabel = null;
+            Slider? pitchSlider = null;
+            if (isCw)
+            {
+                pitchLabel = new TextBlock { Margin = new Thickness(0, 14, 0, 4) };
+                pitchSlider = new Slider
+                {
+                    Minimum = 300,
+                    Maximum = 1000,
+                    Value = Math.Clamp(_demod.CwPitchHz, 300f, 1000f),
+                    SmallChange = 10,
+                    LargeChange = 50,
+                    IsMoveToPointEnabled = false,
+                };
+            }
+
+            if (showLow)
+            {
+                root.Children.Add(lowLabel);
+                root.Children.Add(lowSlider);
+            }
             root.Children.Add(highLabel);
             root.Children.Add(highSlider);
-            root.Children.Add(widthLabel);
+            if (showLow) root.Children.Add(widthLabel);
+            if (pitchLabel != null && pitchSlider != null)
+            {
+                root.Children.Add(pitchLabel);
+                root.Children.Add(pitchSlider);
+            }
 
             bool updating = false;
             bool lowDragging = false;
             bool highDragging = false;
+            bool pitchDragging = false;
 
             void UpdateLabels()
             {
                 int low = (int)Math.Round(lowSlider.Value);
                 int high = (int)Math.Round(highSlider.Value);
                 lowLabel.Text = $"{Loc.Instance.Text("PassLow")}: {low} {hz}";
-                highLabel.Text = $"{Loc.Instance.Text("PassHigh")}: {high} {hz}";
-                widthLabel.Text = $"{Loc.Instance.Text("Bandwidth")}: {high - low} {hz}";
+                if (!showLow)
+                {
+                    // Для CW/FM/AM ползунок задаёт только ширину полосы.
+                    highLabel.Text = $"{Loc.Instance.Text("Bandwidth")}: {high} {hz}";
+                }
+                else
+                {
+                    highLabel.Text = $"{Loc.Instance.Text("PassHigh")}: {high} {hz}";
+                    widthLabel.Text = $"{Loc.Instance.Text("Bandwidth")}: {high - low} {hz}";
+                }
+                if (pitchLabel != null && pitchSlider != null)
+                    pitchLabel.Text = $"{Loc.Instance.Text("CwPitch")}: {pitchSlider.Value:0} {hz}";
+            }
+
+            // Пока окно открыто, текущие значения сразу применяются к демодулятору,
+            // чтобы изменения было видно на аудио-спектре.
+            void ApplyCurrent()
+            {
+                ApplyBandwidthPreset(lowSlider.Value, highSlider.Value);
             }
 
             lowSlider.ValueChanged += (_, _) =>
@@ -4132,11 +4250,12 @@ namespace SdrWpf
                 }
                 updating = true;
                 int low = (int)Math.Round(lowSlider.Value);
-                double highMin = Math.Min(15000, Math.Max(minHigh, low + 50));
+                double highMin = Math.Min(maxHigh, Math.Max(minHigh, low + 50));
                 highSlider.Minimum = highMin;
                 if (highSlider.Value < highMin) highSlider.Value = highMin;
                 UpdateLabels();
                 updating = false;
+                ApplyCurrent();
             };
 
             highSlider.ValueChanged += (_, _) =>
@@ -4159,6 +4278,7 @@ namespace SdrWpf
                 if (lowSlider.Value > lowMax) lowSlider.Value = lowMax;
                 UpdateLabels();
                 updating = false;
+                ApplyCurrent();
             };
 
             // Колесо: ±1 (с Ctrl ±100)
@@ -4189,7 +4309,39 @@ namespace SdrWpf
             lowSlider.PreviewMouseLeftButtonDown += OnPresetClick;
             highSlider.PreviewMouseLeftButtonDown += OnPresetClick;
 
+            if (pitchSlider != null)
+            {
+                pitchSlider.ValueChanged += (_, _) =>
+                {
+                    if (updating) return;
+                    if (pitchDragging)
+                    {
+                        double snapped = Math.Clamp(Math.Round(pitchSlider.Value / 10.0) * 10.0,
+                                                    pitchSlider.Minimum, pitchSlider.Maximum);
+                        if (Math.Abs(snapped - pitchSlider.Value) > 0.001)
+                        {
+                            pitchSlider.Value = snapped;
+                            return;
+                        }
+                    }
+                    _demod.CwPitchHz = (float)Math.Clamp(Math.Round(pitchSlider.Value), 300.0, 1000.0);
+                    UpdateLabels();
+                    UpdateDemodLabels();
+                    UpdateAudioPassband();
+                    IniFile.Set("Demod", "CwPitchHz", _demod.CwPitchHz);
+                };
+                pitchSlider.PreviewMouseWheel += (_, e) =>
+                {
+                    double step = (Keyboard.Modifiers & ModifierKeys.Control) != 0 ? 100.0 : 10.0;
+                    pitchSlider.Value = Math.Clamp(pitchSlider.Value + (e.Delta > 0 ? step : -step),
+                                                   pitchSlider.Minimum, pitchSlider.Maximum);
+                    e.Handled = true;
+                };
+                pitchSlider.PreviewMouseLeftButtonDown += OnPresetClick;
+            }
+
             UpdateLabels();
+            ApplyCurrent();
 
             static T? FindPresetThumb<T>(DependencyObject parent) where T : DependencyObject
             {
@@ -4206,11 +4358,14 @@ namespace SdrWpf
 
             win.Loaded += (_, _) =>
             {
-                foreach (var (slider, setDragging) in new (Slider, Action<bool>)[]
-                         {
-                             (lowSlider, v => lowDragging = v),
-                             (highSlider, v => highDragging = v),
-                         })
+                var sliders = new List<(Slider, Action<bool>)>
+                {
+                    (highSlider, v => highDragging = v),
+                };
+                if (showLow) sliders.Add((lowSlider, v => lowDragging = v));
+                if (pitchSlider != null) sliders.Add((pitchSlider, v => pitchDragging = v));
+
+                foreach (var (slider, setDragging) in sliders)
                 {
                     slider.ApplyTemplate();
                     var thumb = FindPresetThumb<Thumb>(slider);
@@ -4246,13 +4401,14 @@ namespace SdrWpf
             win.Closed += (_, _) =>
             {
                 int low = Math.Clamp((int)Math.Round(lowSlider.Value), 0, 14950);
-                int high = Math.Clamp((int)Math.Round(highSlider.Value), (int)minHigh, 15000);
-                if (high < low + 50) high = Math.Min(15000, low + 50);
+                int high = Math.Clamp((int)Math.Round(highSlider.Value), (int)minHigh, (int)maxHigh);
+                if (high < low + 50) high = Math.Min((int)maxHigh, low + 50);
                 if (low > high - 50) low = Math.Max(0, high - 50);
 
                 lows[idx] = low;
                 highs[idx] = high;
                 SaveBwPresetAssignments();
+                ApplyBandwidthPreset(low, high);
                 UpdateBwPresetButtons();
             };
             win.ShowDialog();
@@ -4355,6 +4511,19 @@ namespace SdrWpf
                     migrated = true;
                 }
             }
+
+            // Однократная миграция порядка кнопок FM: было 12.5k/6k, стало 6k/12.5k.
+            int fmIndex = (int)DemodMode.FM;
+            if (loaded[fmIndex] && IniFile.GetInt("UI", "BwPresetFmOrderSwapped", 0) == 0 &&
+                _bwPresetHigh[fmIndex].Length == 2 &&
+                Math.Abs(_bwPresetHigh[fmIndex][0] - 12500) < 0.5 &&
+                Math.Abs(_bwPresetHigh[fmIndex][1] - 6000) < 0.5)
+            {
+                (_bwPresetHigh[fmIndex][0], _bwPresetHigh[fmIndex][1]) =
+                    (_bwPresetHigh[fmIndex][1], _bwPresetHigh[fmIndex][0]);
+                migrated = true;
+            }
+            IniFile.Set("UI", "BwPresetFmOrderSwapped", 1);
 
             for (int m = 0; m < BwPresetModes.Length; m++)
             {
@@ -4642,16 +4811,19 @@ namespace SdrWpf
             }
 
             if (_passInit || _demod.Mode is not (DemodMode.LSB or DemodMode.USB) &&
-                _demod.Mode != DemodMode.CW && _demod.Mode != DemodMode.AM)
+                _demod.Mode != DemodMode.CW && _demod.Mode != DemodMode.AM &&
+                _demod.Mode != DemodMode.FM)
             {
                 UpdateAudioPassband();
                 return;
             }
 
-            if (_demod.Mode == DemodMode.AM)
+            if (_demod.Mode is DemodMode.AM or DemodMode.FM)
             {
-                // AM: тянем край симметричной полосы ±hi — ширина полосы AM = 2*hi
-                float bw = (float)Math.Clamp(Math.Abs(highHz) * 2.0, 200.0, 15000.0);
+                // Тянем край симметричной полосы ±hi — ширина полосы AM/FM = 2*hi
+                float bw = (float)Math.Clamp(Math.Abs(highHz) * 2.0,
+                                             MinBandwidthForMode(_demod.Mode),
+                                             MaxBandwidthForMode(_demod.Mode));
                 _demod.BandwidthHz = bw;
                 _passInit = true;
                 SldBw.Value = bw;
@@ -4660,6 +4832,7 @@ namespace SdrWpf
                 UpdateDemodBand();
                 UpdateAudioPassband();
                 IniFile.Set("Demod", "Bandwidth", _demod.BandwidthHz);
+                UpdateBwPresetHighlight();
                 return;
             }
 
@@ -4679,10 +4852,11 @@ namespace SdrWpf
                 UpdateAudioPassband();
                 IniFile.Set("Demod", "Bandwidth", _demod.BandwidthHz);
                 IniFile.Set("Demod", "CwPitchHz", _demod.CwPitchHz);
+                UpdateBwPresetHighlight();
                 return;
             }
 
-            float high = (float)Math.Clamp(highHz, 200.0, 15000.0);
+            float high = (float)Math.Clamp(highHz, 200.0, MaxBandwidthForMode(_demod.Mode));
             float low = (float)Math.Clamp(lowHz, 0.0, Math.Max(0.0, high - 50.0));
             _passLowHz = low;
             _demod.BandwidthHz = high;
@@ -4698,6 +4872,7 @@ namespace SdrWpf
             UpdateAudioPassband();
             IniFile.Set("Demod", "PassLowHz", low);
             IniFile.Set("Demod", "Bandwidth", high);
+            UpdateBwPresetHighlight();
         }
 
         // Колесо над слайдером: ±1, у полосы пропускания ±10
@@ -4858,7 +5033,7 @@ namespace SdrWpf
             if (!TryParseDouble(TxtAmp.Text, out double v)) return;
 
             v = Math.Round(Math.Clamp(v, 0.5, 1.5), 3);
-            TxtAmp.Text = v.ToString("F3", CultureInfo.CurrentCulture);
+            TxtAmp.Text = NumText.Format(v, "F3", 3);
             _ampEditUntil = DateTime.MinValue;
             _corrLiveAmpPending = false;
             _ampHoldUntil = DateTime.Now.AddSeconds(1.5);
@@ -4876,7 +5051,7 @@ namespace SdrWpf
             if (!TryParseDouble(TxtPh.Text, out double v)) return;
 
             v = Math.Round(Math.Clamp(v, -10.0, 10.0), 4);
-            TxtPh.Text = v.ToString("F4", CultureInfo.CurrentCulture);
+            TxtPh.Text = NumText.Format(v, "F4", 4);
             _phEditUntil = DateTime.MinValue;
             _corrLivePhPending = false;
             _phHoldUntil = DateTime.Now.AddSeconds(1.5);
@@ -5037,8 +5212,8 @@ namespace SdrWpf
 
             Cmd("@SET CORRDEF 1");
 
-            TxtAmp.Text = 1.0.ToString("F3", CultureInfo.CurrentCulture);
-            TxtPh.Text = 0.0.ToString("F4", CultureInfo.CurrentCulture);
+            TxtAmp.Text = NumText.Format(1.0, "F3", 3);
+            TxtPh.Text = NumText.Format(0.0, "F4", 4);
 
             DateTime until = DateTime.Now.AddSeconds(1.5);
             _ampHoldUntil = until;
@@ -5131,7 +5306,7 @@ namespace SdrWpf
             {
                 if (!TryParseDouble(box.Text, out double v)) v = 1.0;
                 v = Math.Round(Math.Clamp(v + dir * (ctrl ? 0.1 : 0.001), 0.5, 1.5), 3);
-                box.Text = v.ToString("F3", CultureInfo.CurrentCulture);
+                box.Text = NumText.Format(v, "F3", 3);
                 _corrLiveAmpPending = false;
                 _ampHoldUntil = now.AddSeconds(1.5);
                 Cmd($"@SET AMPL {v.ToString("F3", CultureInfo.InvariantCulture)}");
@@ -5140,7 +5315,7 @@ namespace SdrWpf
             {
                 if (!TryParseDouble(box.Text, out double v)) v = 0.0;
                 v = Math.Round(Math.Clamp(v + dir * (ctrl ? 0.01 : 0.0001), -10.0, 10.0), 4);
-                box.Text = v.ToString("F4", CultureInfo.CurrentCulture);
+                box.Text = NumText.Format(v, "F4", 4);
                 _corrLivePhPending = false;
                 _phHoldUntil = now.AddSeconds(1.5);
                 Cmd($"@SET PHL {v.ToString("F4", CultureInfo.InvariantCulture)}");
@@ -5668,7 +5843,7 @@ namespace SdrWpf
                 LblScopeSens.Text = $"{Loc.Instance.Text("ScopeSens")}: {FormatScopeVolts(1.0 / sens)}/div";
 
             if (LblTrigLevel != null)
-                LblTrigLevel.Text = $"{Loc.Instance.Text("TriggerLevel")}: {_scopeTrigLevel * 1000.0:+0.00;-0.00;0} mV";
+                LblTrigLevel.Text = $"{Loc.Instance.Text("TriggerLevel")}: {NumText.Format(_scopeTrigLevel * 1000.0, "+0.00;-0.00;0", 2)} mV";
         }
 
         private static string FormatScopeVolts(double v)
@@ -7043,7 +7218,7 @@ namespace SdrWpf
 
             void UpdateCalLabel()
             {
-                calLabel.Text = $"{Loc.Instance.Text("SMeterCal")}: {_smCalDb:+0.0;-0.0;0.0} dBm";
+                calLabel.Text = $"{Loc.Instance.Text("SMeterCal")}: {NumText.Format(_smCalDb, "+0.0;-0.0;0.0", 1)} dBm";
             }
 
             calSlider.ValueChanged += (_, e) =>
@@ -7217,7 +7392,7 @@ namespace SdrWpf
                     float avgDb = (float)(10.0 * Math.Log10(Math.Max(avgPower, 1e-300)));
 
                     LblSMeterS.Text = FormatMv(avgDb);
-                    LblSMeterDb.Text = $"{avgDb:F1} dBm";
+                    LblSMeterDb.Text = $"{NumText.Format(avgDb, "F1", 1)} dBm";
 
                     _smAvgSync = false;
                     _smAvgPowerSum = 0;
@@ -7509,6 +7684,7 @@ namespace SdrWpf
                 // Смена моды — начинаем с чистого состояния фильтров/АРУ,
                 // иначе хвосты предыдущей демодуляции слышны как артефакты.
                 if (changed) _demod.Reset();
+                if (changed) ApplyAudioLevelsForMode();
 
                 // При смене моды — типовая полоса, как в WinForms.
                 // Первую синхронизацию с SSB при выборе диапазона/CAT не трогаем,
@@ -7545,6 +7721,7 @@ namespace SdrWpf
             if (SldBw == null) return;
 
             SldBw.Minimum = MinBandwidthForMode(mode);
+            SldBw.Maximum = MaxBandwidthForMode(mode);
             bw = (float)Math.Clamp(bw, SldBw.Minimum, SldBw.Maximum);
 
             if (Math.Abs(SldBw.Value - bw) < 0.5)
@@ -7575,6 +7752,7 @@ namespace SdrWpf
                 b.Foreground = active ? Brushes.White : (Brush)FindResource("TextBrush");
             }
 
+            UpdateBwPresetHighlight();
         }
 
         private void UpdateDemodLabels()
@@ -7594,18 +7772,15 @@ namespace SdrWpf
                 SldBwLow.IsEnabled = ssb;
             }
 
-            if (LblCwPitch != null)
-                LblCwPitch.Text = $"{Loc.Instance.Text("CwPitch")}: {_demod.CwPitchHz:0} {hz}";
-
             SyncPassbandSliders();
 
-            LblCenter.Text = $"{Loc.Instance.Text("Center")}: {_demod.CenterHz:+0;-0;0} {hz}";
-            LblVolume.Text = $"{Loc.Instance.Text("Volume")}: {_demod.VolumePercent:0}%";
+            LblCenter.Text = $"{Loc.Instance.Text("Center")}: {NumText.Format(_demod.CenterHz, "+0;-0;0", 0)} {hz}";
+            LblVolume.Text = $"{Loc.Instance.Text("Volume")}: {NumText.Format(_demod.VolumePercent, "0", 0)}%";
 
             if (LblSquelch != null)
             {
                 LblSquelch.Text = _demod.SquelchEnabled
-                    ? $"{Loc.Instance.Text("SquelchThreshold")}: {_demod.SquelchThresholdDb:0} {Loc.Instance.Text("Db")}"
+                    ? $"{Loc.Instance.Text("SquelchThreshold")}: {NumText.Format(_demod.SquelchThresholdDb, "0", 0)} {Loc.Instance.Text("Db")}"
                     : $"{Loc.Instance.Text("SquelchThreshold")}: —";
             }
 
@@ -8088,9 +8263,23 @@ namespace SdrWpf
             ApplyScopeSettings();
 
             // Аудио-анализ
-            _audioSpanKhz = Math.Clamp(IniFile.GetDouble("UI", "AudioSpanKHz", 8), 1, 20);
-            _audioRef = (float)Math.Clamp(IniFile.GetDouble("UI", "AudioRef", -80), -160, 60);
-            _audioRange = (float)Math.Clamp(IniFile.GetDouble("UI", "AudioRange", 80), 20, 200);
+            double legacyAudioSpan = Math.Clamp(IniFile.GetDouble("UI", "AudioSpanKHz", 8), 1, 20);
+            float legacyAudioRef = (float)Math.Clamp(IniFile.GetDouble("UI", "AudioRef", -80), -160, 60);
+            float legacyAudioRange = (float)Math.Clamp(IniFile.GetDouble("UI", "AudioRange", 80), 20, 200);
+            _audioSpanKhz = legacyAudioSpan;
+            _audioRef = legacyAudioRef;
+            _audioRange = legacyAudioRange;
+            foreach (var audioMode in BwPresetModes)
+            {
+                int am = (int)audioMode;
+                string modeName = audioMode.ToString();
+                _audioSpanByMode[am] = Math.Clamp(
+                    IniFile.GetDouble("UI", "AudioSpanKHz_" + modeName, legacyAudioSpan), 1, 20);
+                _audioRefByMode[am] = (float)Math.Clamp(
+                    IniFile.GetDouble("UI", "AudioRef_" + modeName, legacyAudioRef), -160, 60);
+                _audioRangeByMode[am] = (float)Math.Clamp(
+                    IniFile.GetDouble("UI", "AudioRange_" + modeName, legacyAudioRange), 20, 200);
+            }
             _audioSmooth = Math.Clamp(IniFile.GetInt("UI", "AudioSmooth", 0), 0, 100);
             _audioFill = IniFile.GetInt("UI", "AudioFill", 1) != 0;
             _audioHoldEnabled = IniFile.GetInt("UI", "AudioHold", 0) != 0;
@@ -8142,10 +8331,15 @@ namespace SdrWpf
             if (hasDemodMode) _demod.Mode = loadedMode;
             else _demod.Mode = DemodMode.USB;
 
+            _audioSpanKhz = _audioSpanByMode[(int)_demod.Mode];
+            _audioRef = _audioRefByMode[(int)_demod.Mode];
+            _audioRange = _audioRangeByMode[(int)_demod.Mode];
+
             double savedBw = IniFile.GetDouble("Demod", "Bandwidth", 2700);
             if (!hasDemodMode) savedBw = 2700; // старый INI без моды — полоса по умолчанию USB
             SldBw.Minimum = MinBandwidthForMode(_demod.Mode);
-            SldBw.Value = savedBw;
+            SldBw.Maximum = MaxBandwidthForMode(_demod.Mode);
+            SldBw.Value = Math.Clamp(savedBw, SldBw.Minimum, SldBw.Maximum);
             _modeSeen = hasDemodMode;
             SldVolume.Value = IniFile.GetDouble("Demod", "Volume", 50);
             ChkAgc.IsChecked = IniFile.GetInt("Demod", "Agc", 1) != 0;
@@ -8260,6 +8454,14 @@ namespace SdrWpf
             IniFile.Set("UI", "AudioFft", _audioFftSize);
             IniFile.Set("UI", "AudioRef", _audioRef);
             IniFile.Set("UI", "AudioRange", _audioRange);
+            foreach (var audioMode in BwPresetModes)
+            {
+                int am = (int)audioMode;
+                string modeName = audioMode.ToString();
+                IniFile.Set("UI", "AudioSpanKHz_" + modeName, _audioSpanByMode[am]);
+                IniFile.Set("UI", "AudioRef_" + modeName, _audioRefByMode[am]);
+                IniFile.Set("UI", "AudioRange_" + modeName, _audioRangeByMode[am]);
+            }
             IniFile.Set("UI", "AudioSmooth", _audioSmooth);
             IniFile.Set("UI", "AudioFill", _audioFill ? 1 : 0);
             IniFile.Set("UI", "AudioHold", _audioHoldEnabled ? 1 : 0);

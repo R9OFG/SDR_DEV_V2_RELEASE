@@ -434,13 +434,13 @@ namespace SdrWpf.Controls
                 Typeface = SKTypeface.FromFamilyName("Consolas") ?? SKTypeface.Default
             };
 
-            string phaseText = double.IsNaN(phaseDeg) ? "φ —" : $"φ {phaseDeg:F1}°";
+            string phaseText = double.IsNaN(phaseDeg) ? "φ —" : $"φ {NumText.FormatInvariant(phaseDeg, "F1", 1)}°";
 
             statPaint.Color = _iTraceColor;
             DrawBadge(canvas, $"I Peak: {FormatDb(peakI)}, {FormatVolts(peakI * 3.3f)}, RMS {FormatVolts(rmsI * 3.3f)} {phaseText}",
                       6, 13, statPaint);
 
-            string ampText = double.IsNaN(ampRatio) ? "Q/I —" : $"Q/I {ampRatio:F2}";
+            string ampText = double.IsNaN(ampRatio) ? "Q/I —" : $"Q/I {NumText.FormatInvariant(ampRatio, "F2", 2)}";
 
             statPaint.Color = _qTraceColor;
             DrawBadge(canvas, $"Q Peak: {FormatDb(peakQ)}, {FormatVolts(peakQ * 3.3f)}, RMS {FormatVolts(rmsQ * 3.3f)} {ampText}",
@@ -478,7 +478,7 @@ namespace SdrWpf.Controls
                 float laneCenter = _zeroMode ? h * 0.5f : (inILane ? centerI : centerQ);
                 float uCursor = (laneCenter - my) / Math.Max(0.000001f, scale) * 3.3f;
 
-                string text = "t=" + timeMs.ToString("F2", System.Globalization.CultureInfo.InvariantCulture)
+                string text = "t=" + NumText.FormatInvariant(timeMs, "F2", 2)
                             + " ms U=" + FormatVoltage(uCursor, 1)
                             + " (Sig. " + _markerText + ")";
 
@@ -516,20 +516,19 @@ namespace SdrWpf.Controls
         }
 
         private static string FormatDb(float peak)
-            => peak > 0 ? (20.0 * Math.Log10(peak)).ToString("F1", System.Globalization.CultureInfo.InvariantCulture) + " dB"
+            => peak > 0 ? NumText.FormatInvariant(20.0 * Math.Log10(peak), "F1", 1) + " dB"
                         : "-inf dB";
 
         // Напряжение с автоподбором единиц: В / мВ / мкВ
         private static string FormatVoltage(double volts, int width)
         {
             double a = Math.Abs(volts);
-            var inv = System.Globalization.CultureInfo.InvariantCulture;
 
             if (a >= 1.0)
-                return volts.ToString("F2", inv).PadLeft(width) + " V";
+                return NumText.FormatInvariant(volts, "F2", 2).PadLeft(width) + " V";
             if (a >= 0.001)
-                return (volts * 1e3).ToString("F1", inv).PadLeft(width) + " mV";
-            return (volts * 1e6).ToString("F0", inv).PadLeft(width) + " µV";
+                return NumText.FormatInvariant(volts * 1e3, "F1", 1).PadLeft(width) + " mV";
+            return NumText.FormatInvariant(volts * 1e6, "F0", 0).PadLeft(width) + " µV";
         }
 
         private static string FormatVolts(double volts) => FormatVoltage(volts, 1);

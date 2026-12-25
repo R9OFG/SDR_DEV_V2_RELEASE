@@ -375,9 +375,9 @@ namespace SdrWpf.Controls
                 // в скобках — значение сигнала в этой точке времени.
                 float aCursor = mean + (h / 2f - my) / Math.Max(0.000001f, gain * (h / 2f));
 
-                string text = "t = " + tMs.ToString("F2", System.Globalization.CultureInfo.InvariantCulture).PadLeft(8)
-                            + " ms   A = " + (aCursor * 100f).ToString("F1", System.Globalization.CultureInfo.InvariantCulture).PadLeft(7)
-                            + " %   (Sig. " + (amp * 100f).ToString("F1", System.Globalization.CultureInfo.InvariantCulture).PadLeft(7) + " %)";
+                string text = "t = " + NumText.FormatInvariant(tMs, "F2", 2).PadLeft(8)
+                            + " ms   A = " + NumText.FormatInvariant(aCursor * 100f, "F1", 1).PadLeft(7)
+                            + " %   (Sig. " + NumText.FormatInvariant(amp * 100f, "F1", 1).PadLeft(7) + " %)";
 
                 using var pointPaint = new SKPaint
                 {

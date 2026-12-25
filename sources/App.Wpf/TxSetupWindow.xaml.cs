@@ -548,7 +548,7 @@ namespace SdrWpf
 
             if (ReferenceEquals(sender, SldSync))
             {
-                QueueCommand("SYN", (SldSync.Value / 10.0).ToString("0.0", CultureInfo.InvariantCulture));
+                QueueCommand("SYN", NumText.FormatInvariant(SldSync.Value / 10.0, "0.0", 1));
                 return;
             }
 
@@ -576,11 +576,11 @@ namespace SdrWpf
             TxtTone2Hz.Text  = $"{Math.Round(SldTone2Hz.Value)} Гц";
             TxtTone2Lvl.Text = $"{Math.Round(SldTone2Lvl.Value)}";
             TxtBwHigh.Text   = $"{Math.Round(SldBwHigh.Value)} Гц";
-            TxtSync.Text     = $"{SldSync.Value / 10.0:+0.0;-0.0;0.0}";
-            TxtVoiceVol.Text = $"{Math.Round(SldVoiceVol.Value)} %";
-            TxtEqLow.Text    = $"{Math.Round(SldEqLow.Value):+0;-0;0}";
-            TxtEqMid.Text    = $"{Math.Round(SldEqMid.Value):+0;-0;0}";
-            TxtEqHigh.Text   = $"{Math.Round(SldEqHigh.Value):+0;-0;0}";
+            TxtSync.Text     = NumText.Format(SldSync.Value / 10.0, "+0.0;-0.0;0.0", 1);
+            TxtVoiceVol.Text = $"{NumText.Format(SldVoiceVol.Value, "0", 0)} %";
+            TxtEqLow.Text    = NumText.Format(SldEqLow.Value, "+0;-0;0", 0);
+            TxtEqMid.Text    = NumText.Format(SldEqMid.Value, "+0;-0;0", 0);
+            TxtEqHigh.Text   = NumText.Format(SldEqHigh.Value, "+0;-0;0", 0);
 
             if (LblMicVol != null) LblMicVol.Text = Loc.Instance.Text("MicVolume");
         }

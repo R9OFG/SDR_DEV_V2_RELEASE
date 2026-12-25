@@ -562,8 +562,8 @@ namespace SdrWpf.Controls
             }
 
             string freqText = Math.Abs(freq) < 1000
-                ? $"{freq:F0} Hz"
-                : $"{freq / 1000.0:+0.0;-0.0;0} kHz";
+                ? NumText.Format(freq, "F0", 0) + " Hz"
+                : NumText.Format(freq / 1000.0, "+0.0;-0.0;0", 1) + " kHz";
 
             // На водопаде показываем частоту, время строки по шкале слева (с)
             // и локальное время строки (MM:SS).
