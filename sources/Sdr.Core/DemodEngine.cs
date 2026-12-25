@@ -302,7 +302,7 @@ namespace SDR_DEV_APP
                     float lo = Math.Max(0f, pitch - half);
                     float hi = pitch + half;
                     DSP.DemodulateSSB(iS, qS, fs, CenterHz, lo, hi,
-                        DemodulationType.USB, aS, ref _demodPhase);
+                        DemodulationType.USB, aS, ref _demodPhase, DSP.CwFirOrder);
                     break;
                 }
 
