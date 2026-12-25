@@ -285,10 +285,6 @@
                                     <!-- ?????? ????????????? ?????? ???????? ??????????? ??? ??????? ???? -->
                                     <UniformGrid x:Name="BwPresetGrid" Columns="6" Margin="0,6,0,0"/>
 
-                                    <TextBlock x:Name="LblCwPitch" Style="{StaticResource Label}" Margin="0,8,0,0"/>
-                                    <Slider x:Name="SldCwPitch" Minimum="300" Maximum="1000" Value="600"
-                                            SmallChange="10" ValueChanged="SldCwPitch_Changed"/>
-
                                     <TextBlock x:Name="LblCenter" Style="{StaticResource Label}" Margin="0,10,0,4"/>
                                     <Button x:Name="BtnCenter" Style="{StaticResource FlatButton}"
                                             Content="{Binding [ResetCenter], Source={x:Static loc:Loc.Instance}}"
@@ -634,13 +630,13 @@
                                     <TextBlock Text="{Binding [BottomPanel], Source={x:Static loc:Loc.Instance}}"
                                                Style="{StaticResource SectionTitle}"/>
 
-                                    <RadioButton x:Name="RbBottomIq" GroupName="BottomView" Tag="Iq"
-                                                 Margin="0,4,0,2"
-                                                 Content="{Binding [BottomIq], Source={x:Static loc:Loc.Instance}}"
-                                                 Checked="RbBottom_Checked"/>
                                     <RadioButton x:Name="RbBottomAudio" GroupName="BottomView" Tag="Audio"
-                                                 Margin="0,2,0,2"
+                                                 Margin="0,4,0,2"
                                                  Content="{Binding [BottomAudio], Source={x:Static loc:Loc.Instance}}"
+                                                 Checked="RbBottom_Checked"/>
+                                    <RadioButton x:Name="RbBottomIq" GroupName="BottomView" Tag="Iq"
+                                                 Margin="0,2,0,2"
+                                                 Content="{Binding [BottomIq], Source={x:Static loc:Loc.Instance}}"
                                                  Checked="RbBottom_Checked"/>
                                     <RadioButton x:Name="RbBottomScope" GroupName="BottomView" Tag="Scope"
                                                  Margin="0,2,0,2"
