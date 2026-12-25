@@ -367,8 +367,10 @@ namespace SDR_DEV_APP
 
         #region Демодуляция SSB (I/Q, комплексный FIR, плавная интерполяция)
 
-        // Порядок FIR для SSB
+        // Порядок FIR: SSB — 508 отводов, CW — 2048 (более узкая переходная зона).
         private const int DEMOD_SSB_ORDER = 508;
+        private const int DEMOD_CW_ORDER = 2048;
+        public const int CwFirOrder = DEMOD_CW_ORDER;
 
         // Кэш фильтра
         private static float[]? ssbHrCurrent = null;
@@ -387,6 +389,7 @@ namespace SDR_DEV_APP
         private static float cachedHigh = -1f;
         private static float cachedFs = -1f;
         private static DemodulationType cachedType;
+        private static int cachedOrder = -1;
 
         // Шаг интерполяции (0..1)
         private const float DEMOD_SSB_INTERP_STEP = 0.15f;
@@ -401,7 +404,8 @@ namespace SDR_DEV_APP
             float highHz,
             DemodulationType demodType,
             Span<float> audioOut,
-            ref double phaseAccumulator)
+            ref double phaseAccumulator,
+            int firOrder = DEMOD_SSB_ORDER)
         {
             int n = Math.Min(iSamples.Length, qSamples.Length);
             n = Math.Min(n, audioOut.Length);
@@ -429,7 +433,7 @@ namespace SDR_DEV_APP
             // Кэширование и интерполяция FIR
             float low = Math.Max(0f, Math.Min(lowHz, Math.Max(0f, highHz - 50f)));
             float high = Math.Max(low + 50f, Math.Min(highHz, sampleRate * 0.49f));
-            EnsureSsbFIR(low, high, sampleRate, demodType);
+            EnsureSsbFIR(low, high, sampleRate, demodType, firOrder);
 
             Span<float> fi = n <= 8192 ? stackalloc float[n] : new float[n];
             Span<float> fq = n <= 8192 ? stackalloc float[n] : new float[n];
@@ -443,9 +447,11 @@ namespace SDR_DEV_APP
         }
 
         // Инициализация FIR SSB и плавная интерполяция
-        private static void EnsureSsbFIR(float low, float high, float fs, DemodulationType type)
+        private static void EnsureSsbFIR(float low, float high, float fs,
+                                         DemodulationType type, int order)
         {
-            int N = DEMOD_SSB_ORDER - 1;
+            order = Math.Max(4, order);
+            int N = order - 1;
             int len = N + 1;
             int mid = N / 2;
 
@@ -454,7 +460,8 @@ namespace SDR_DEV_APP
                            cachedLow != low ||
                            cachedHigh != high ||
                            cachedFs != fs ||
-                           cachedType != type;
+                           cachedType != type ||
+                           cachedOrder != order;
 
             if (changed)
             {
@@ -484,8 +491,11 @@ namespace SDR_DEV_APP
                     }
                 }
 
-                // Первый запуск
-                if (ssbHrCurrent == null)
+                // Первый запуск или смена порядка (SSB ↔ CW): фильтр и буферы
+                // другой длины, плавно интерполировать между ними нельзя.
+                bool needNewBuffers = ssbHrCurrent == null || ssbHrCurrent.Length != len ||
+                                      ssbBufI == null || ssbBufI.Length != len;
+                if (needNewBuffers)
                 {
                     ssbHrCurrent = ssbHrTarget;
                     ssbHiCurrent = ssbHiTarget;
@@ -503,6 +513,7 @@ namespace SDR_DEV_APP
                 cachedHigh = high;
                 cachedFs = fs;
                 cachedType = type;
+                cachedOrder = order;
             }
 
             // Интерполяция коэффициентов
