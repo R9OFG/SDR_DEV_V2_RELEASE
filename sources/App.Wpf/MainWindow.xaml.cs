@@ -7280,9 +7280,19 @@ namespace SdrWpf
                 Margin = new Thickness(0, 12, 0, 0),
             };
 
+            var levelsButton = new Button
+            {
+                Content = Loc.Instance.Text("SMeterLevels"),
+                Margin = new Thickness(0, 12, 0, 0),
+                Padding = new Thickness(12, 5, 12, 5),
+            };
+            levelsButton.SetResourceReference(FrameworkElement.StyleProperty, "FlatButton");
+            levelsButton.Click += (_, _) => OpenSMeterLevelsWindow(win);
+
             root.Children.Add(calLabel);
             root.Children.Add(calSlider);
             root.Children.Add(calApplyCheck);
+            root.Children.Add(levelsButton);
 
             void UpdateCalLabel()
             {
@@ -7321,6 +7331,15 @@ namespace SdrWpf
             void OnCalClick(object sender, MouseButtonEventArgs e)
             {
                 if (sender is not Slider s) return;
+
+                // Двойной клик по ползунку — сброс калибровки в 0
+                if (e.ClickCount == 2)
+                {
+                    s.Value = 0.0;
+                    e.Handled = true;
+                    return;
+                }
+
                 if (IsThumbClick(e.OriginalSource as DependencyObject)) return;
 
                 double step = 1.0;
@@ -7356,6 +7375,161 @@ namespace SdrWpf
 
             win.Content = root;
             win.ShowDialog();
+        }
+
+        private Window? _sMeterLevelsWindow;
+
+        // Немодальное информационное окно: стандартные уровни КВ от S1 до S9+60
+        private void OpenSMeterLevelsWindow(Window owner)
+        {
+            if (_sMeterLevelsWindow != null)
+            {
+                if (_sMeterLevelsWindow.WindowState == WindowState.Minimized)
+                    _sMeterLevelsWindow.WindowState = WindowState.Normal;
+                _sMeterLevelsWindow.Activate();
+                return;
+            }
+
+            var win = new Window
+            {
+                Title = Loc.Instance.Text("SMeterLevelsTitle"),
+                Owner = owner,
+                ResizeMode = ResizeMode.NoResize,
+                SizeToContent = SizeToContent.Height,
+                Width = 520,
+                ShowInTaskbar = false,
+                FontFamily = new FontFamily("Segoe UI"),
+            };
+            win.SetResourceReference(Window.BackgroundProperty, "BgBrush");
+            win.SetResourceReference(Window.ForegroundProperty, "TextBrush");
+
+            double savedLeft = IniFile.GetDouble("Window", "SMeterLevelsLeft", double.NaN);
+            double savedTop = IniFile.GetDouble("Window", "SMeterLevelsTop", double.NaN);
+            if (!double.IsNaN(savedLeft) && !double.IsNaN(savedTop))
+            {
+                double minLeft = SystemParameters.VirtualScreenLeft - win.Width + 120;
+                double maxLeft = SystemParameters.VirtualScreenLeft + SystemParameters.VirtualScreenWidth - 120;
+                double minTop = SystemParameters.VirtualScreenTop;
+                double maxTop = SystemParameters.VirtualScreenTop + SystemParameters.VirtualScreenHeight - 80;
+
+                win.WindowStartupLocation = WindowStartupLocation.Manual;
+                win.Left = Math.Clamp(savedLeft, minLeft, maxLeft);
+                win.Top = Math.Clamp(savedTop, minTop, maxTop);
+            }
+            else
+            {
+                win.WindowStartupLocation = WindowStartupLocation.CenterOwner;
+            }
+
+            var root = new StackPanel { Margin = new Thickness(16) };
+
+            var header = new TextBlock
+            {
+                Text = Loc.Instance.Text("SMeterLevelsTitle"),
+                FontSize = 14,
+                FontWeight = FontWeights.SemiBold,
+                TextWrapping = TextWrapping.Wrap,
+                Margin = new Thickness(0, 0, 0, 10),
+            };
+            root.Children.Add(header);
+
+            Brush borderBrush = (Brush)FindResource("BorderBrush");
+            Brush headerBrush = (Brush)FindResource("MutedBrush");
+
+            var grid = new Grid();
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(160) });
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(145) });
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+
+            void AddCell(int row, int col, string text, bool isHeader = false)
+            {
+                var border = new Border
+                {
+                    BorderBrush = borderBrush,
+                    BorderThickness = new Thickness(0, 0, col == 2 ? 0 : 1, 1),
+                    Padding = new Thickness(8, 5, 8, 5),
+                };
+                var tb = new TextBlock
+                {
+                    Text = text,
+                    TextWrapping = TextWrapping.Wrap,
+                    FontSize = isHeader ? 12.0 : 12.5,
+                    FontWeight = isHeader ? FontWeights.SemiBold : FontWeights.Normal,
+                    Foreground = isHeader ? headerBrush : (Brush)FindResource("TextBrush"),
+                    TextAlignment = isHeader ? (col == 0 ? TextAlignment.Left : TextAlignment.Center) : TextAlignment.Left,
+                };
+                border.Child = tb;
+                Grid.SetRow(border, row);
+                Grid.SetColumn(border, col);
+                grid.Children.Add(border);
+            }
+
+            // Заголовок таблицы
+            grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            AddCell(0, 0, Loc.Instance.Text("SMeterColS"), isHeader: true);
+            AddCell(0, 1, Loc.Instance.Text("SMeterColDbm"), isHeader: true);
+            AddCell(0, 2, Loc.Instance.Text("SMeterColUv"), isHeader: true);
+
+            // Стандартная шкала КВ: S9 = −73 дБм (50 мкВ на 50 Ом), 6 дБ на балл S
+            // (S9+60 … S1, как в справочной таблице)
+            var rows = new List<(string label, int dbm, double uv, bool showMv)>
+            {
+                ("S9+60", -13, 50000.0, true),
+                ("S9+50", -23, 16000.0, true),
+                ("S9+40", -33,  5000.0, true),
+                ("S9+30", -43,  1600.0, true),
+                ("S9+20", -53,   500.0, false),
+                ("S9+10", -63,   160.0, false),
+                ("S9",    -73,    50.0, false),
+                ("S8",    -79,    25.0, false),
+                ("S7",    -85,    12.6, false),
+                ("S6",    -91,     6.3, false),
+                ("S5",    -97,     3.2, false),
+                ("S4",   -103,     1.6, false),
+                ("S3",   -109,     0.8, false),
+                ("S2",   -115,     0.4, false),
+                ("S1",   -121,     0.2, false),
+            };
+
+            int rowIndex = 1;
+            foreach (var (label, dbm, uv, showMv) in rows)
+            {
+                grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+
+                AddCell(rowIndex, 0, label);
+                AddCell(rowIndex, 1, dbm.ToString(CultureInfo.CurrentCulture));
+
+                string uvText = NumText.Format(uv, "#,##0.#", 1) + " " + Loc.Instance.Text("UnitUv");
+                if (showMv)
+                {
+                    string mvText = NumText.Format(uv / 1000.0, "0.#", 1) + " " + Loc.Instance.Text("UnitMv");
+                    uvText += $" ({mvText})";
+                }
+                AddCell(rowIndex, 2, uvText);
+                rowIndex++;
+            }
+
+            root.Children.Add(new Border
+            {
+                BorderBrush = borderBrush,
+                BorderThickness = new Thickness(1, 1, 1, 0),
+                CornerRadius = new CornerRadius(4),
+                Child = grid,
+            });
+
+            win.Content = root;
+            win.Closed += (_, _) =>
+            {
+                Rect b = win.WindowState == WindowState.Normal
+                    ? new Rect(win.Left, win.Top, win.Width, win.Height)
+                    : win.RestoreBounds;
+                IniFile.Set("Window", "SMeterLevelsLeft", b.Left);
+                IniFile.Set("Window", "SMeterLevelsTop", b.Top);
+                _sMeterLevelsWindow = null;
+            };
+
+            _sMeterLevelsWindow = win;
+            win.Show();
         }
 
         private void ResetSMeterPeaks()
