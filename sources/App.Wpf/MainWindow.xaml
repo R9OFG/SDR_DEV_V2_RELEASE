@@ -464,17 +464,8 @@
 
                                     <TextBlock Text="{Binding [Xtall], Source={x:Static loc:Loc.Instance}}"
                                                Style="{StaticResource Label}"/>
-                                    <Grid Margin="0,4,0,8">
-                                        <Grid.ColumnDefinitions>
-                                            <ColumnDefinition/>
-                                            <ColumnDefinition Width="8"/>
-                                            <ColumnDefinition Width="Auto"/>
-                                        </Grid.ColumnDefinitions>
-                                        <TextBox x:Name="TxtXtall" VerticalContentAlignment="Center"/>
-                                        <Button x:Name="BtnXtallSet" Grid.Column="2" Style="{StaticResource FlatButton}"
-                                                Content="{Binding [Apply], Source={x:Static loc:Loc.Instance}}"
-                                                Click="BtnXtallSet_Click"/>
-                                    </Grid>
+                                    <TextBox x:Name="TxtXtall" VerticalContentAlignment="Center"
+                                             Margin="0,4,0,8"/>
 
                                     <CheckBox x:Name="ChkXtal9995" Margin="0,0,0,10"
                                               Content="{Binding [GoTo9995], Source={x:Static loc:Loc.Instance}}"
@@ -484,6 +475,11 @@
                                                Style="{StaticResource Label}"/>
                                     <ComboBox x:Name="CmbDrv" Margin="0,4,0,10"
                                               SelectionChanged="CmbDrv_SelectionChanged"/>
+
+                                    <TextBlock Text="{Binding [SiXtalLoad], Source={x:Static loc:Loc.Instance}}"
+                                               Style="{StaticResource Label}"/>
+                                    <ComboBox x:Name="CmbXtalLoad" Margin="0,4,0,10"
+                                              SelectionChanged="CmbXtalLoad_SelectionChanged"/>
 
                                     <CheckBox x:Name="ChkTim8" Margin="0,2,0,4"
                                               Content="{Binding [Tim8], Source={x:Static loc:Loc.Instance}}"
@@ -515,45 +511,18 @@
 
                                     <TextBlock Text="{Binding [SMetrCorr], Source={x:Static loc:Loc.Instance}}"
                                                Style="{StaticResource Label}" Margin="0,10,0,0"/>
-                                    <Grid Margin="0,4,0,8">
-                                        <Grid.ColumnDefinitions>
-                                            <ColumnDefinition/>
-                                            <ColumnDefinition Width="8"/>
-                                            <ColumnDefinition Width="Auto"/>
-                                        </Grid.ColumnDefinitions>
-                                        <TextBox x:Name="TxtSMetr" VerticalContentAlignment="Center"/>
-                                        <Button Grid.Column="2" Style="{StaticResource FlatButton}"
-                                                Content="{Binding [Apply], Source={x:Static loc:Loc.Instance}}"
-                                                Click="BtnSMetrSet_Click"/>
-                                    </Grid>
+                                    <TextBox x:Name="TxtSMetr" VerticalContentAlignment="Center"
+                                             Margin="0,4,0,8"/>
 
                                     <TextBlock Text="{Binding [PlotTop], Source={x:Static loc:Loc.Instance}}"
                                                Style="{StaticResource Label}"/>
-                                    <Grid Margin="0,4,0,8">
-                                        <Grid.ColumnDefinitions>
-                                            <ColumnDefinition/>
-                                            <ColumnDefinition Width="8"/>
-                                            <ColumnDefinition Width="Auto"/>
-                                        </Grid.ColumnDefinitions>
-                                        <TextBox x:Name="TxtPlotTop" VerticalContentAlignment="Center"/>
-                                        <Button Grid.Column="2" Style="{StaticResource FlatButton}"
-                                                Content="{Binding [Apply], Source={x:Static loc:Loc.Instance}}"
-                                                Click="BtnPlotTopSet_Click"/>
-                                    </Grid>
+                                    <TextBox x:Name="TxtPlotTop" VerticalContentAlignment="Center"
+                                             Margin="0,4,0,8"/>
 
                                     <TextBlock Text="{Binding [PlotRange], Source={x:Static loc:Loc.Instance}}"
                                                Style="{StaticResource Label}"/>
-                                    <Grid Margin="0,4,0,0">
-                                        <Grid.ColumnDefinitions>
-                                            <ColumnDefinition/>
-                                            <ColumnDefinition Width="8"/>
-                                            <ColumnDefinition Width="Auto"/>
-                                        </Grid.ColumnDefinitions>
-                                        <TextBox x:Name="TxtPlotRange" VerticalContentAlignment="Center"/>
-                                        <Button Grid.Column="2" Style="{StaticResource FlatButton}"
-                                                Content="{Binding [Apply], Source={x:Static loc:Loc.Instance}}"
-                                                Click="BtnPlotRangeSet_Click"/>
-                                    </Grid>
+                                    <TextBox x:Name="TxtPlotRange" VerticalContentAlignment="Center"
+                                             Margin="0,4,0,0"/>
                                 </StackPanel>
                             </Border>
 
@@ -578,31 +547,13 @@
 
                                     <TextBlock Text="{Binding [AmpValue], Source={x:Static loc:Loc.Instance}}"
                                                Style="{StaticResource Label}"/>
-                                    <Grid Margin="0,4,0,8">
-                                        <Grid.ColumnDefinitions>
-                                            <ColumnDefinition/>
-                                            <ColumnDefinition Width="8"/>
-                                            <ColumnDefinition Width="Auto"/>
-                                        </Grid.ColumnDefinitions>
-                                        <TextBox x:Name="TxtAmp" VerticalContentAlignment="Center"/>
-                                        <Button Grid.Column="2" Style="{StaticResource FlatButton}"
-                                                Content="{Binding [Apply], Source={x:Static loc:Loc.Instance}}"
-                                                Click="BtnAmpSet_Click"/>
-                                    </Grid>
+                                    <TextBox x:Name="TxtAmp" VerticalContentAlignment="Center"
+                                             Margin="0,4,0,8"/>
 
                                     <TextBlock Text="{Binding [PhValue], Source={x:Static loc:Loc.Instance}}"
                                                Style="{StaticResource Label}"/>
-                                    <Grid Margin="0,4,0,0">
-                                        <Grid.ColumnDefinitions>
-                                            <ColumnDefinition/>
-                                            <ColumnDefinition Width="8"/>
-                                            <ColumnDefinition Width="Auto"/>
-                                        </Grid.ColumnDefinitions>
-                                        <TextBox x:Name="TxtPh" VerticalContentAlignment="Center"/>
-                                        <Button Grid.Column="2" Style="{StaticResource FlatButton}"
-                                                Content="{Binding [Apply], Source={x:Static loc:Loc.Instance}}"
-                                                Click="BtnPhSet_Click"/>
-                                    </Grid>
+                                    <TextBox x:Name="TxtPh" VerticalContentAlignment="Center"
+                                             Margin="0,4,0,0"/>
 
                                     <Button x:Name="BtnResetCorr" Margin="0,14,0,0"
                                             Style="{StaticResource FlatButton}"
