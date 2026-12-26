@@ -5349,12 +5349,16 @@ namespace SdrWpf
 
             double dir = e.Delta > 0 ? 1.0 : -1.0;
             bool ctrl = (Keyboard.Modifiers & ModifierKeys.Control) != 0;
+            bool alt = (Keyboard.Modifiers & ModifierKeys.Alt) != 0;
+            bool shift = (Keyboard.Modifiers & ModifierKeys.Shift) != 0;
             DateTime now = DateTime.Now;
 
             if (ReferenceEquals(box, TxtAmp))
             {
+                // Амплитуда: ±0.001; Ctrl ±0.01; Ctrl+Alt ±0.1
                 if (!TryParseDouble(box.Text, out double v)) v = 1.0;
-                v = Math.Round(Math.Clamp(v + dir * (ctrl ? 0.1 : 0.001), 0.5, 1.5), 3);
+                double step = ctrl ? (alt ? 0.1 : 0.01) : 0.001;
+                v = Math.Round(Math.Clamp(v + dir * step, 0.5, 1.5), 3);
                 box.Text = NumText.Format(v, "F3", 3);
                 _ampEditUntil = DateTime.MinValue;
                 _ampHoldUntil = now.AddSeconds(1.5);
@@ -5365,8 +5369,13 @@ namespace SdrWpf
             }
             else if (ReferenceEquals(box, TxtPh))
             {
+                // Фаза: ±0.0001; Ctrl ±0.001; Ctrl+Alt ±0.01; Ctrl+Alt+Shift ±0.1
                 if (!TryParseDouble(box.Text, out double v)) v = 0.0;
-                v = Math.Round(Math.Clamp(v + dir * (ctrl ? 0.01 : 0.0001), -10.0, 10.0), 4);
+                double step = !ctrl ? 0.0001
+                            : !alt ? 0.001
+                            : shift ? 0.1
+                            : 0.01;
+                v = Math.Round(Math.Clamp(v + dir * step, -10.0, 10.0), 4);
                 box.Text = NumText.Format(v, "F4", 4);
                 _phEditUntil = DateTime.MinValue;
                 _phHoldUntil = now.AddSeconds(1.5);
@@ -5410,7 +5419,6 @@ namespace SdrWpf
                 // Пишем во флеш не на каждый щелчок, а после паузы 400 мс.
                 if (!ulong.TryParse(box.Text, out ulong v)) v = 25_001_000UL;   // типичное значение
 
-                bool alt = (Keyboard.Modifiers & ModifierKeys.Alt) != 0;
                 long step = ctrl ? (alt ? 100L : 10L) : 1L;
                 long nv = (long)v + (dir > 0 ? step : -step);
                 nv = Math.Clamp(nv, 1_000_000L, 29_999_999L);
