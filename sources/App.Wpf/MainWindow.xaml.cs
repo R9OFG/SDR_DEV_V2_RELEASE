@@ -264,7 +264,11 @@ namespace SdrWpf
         // Живое применение коррекций I/Q при вводе (без записи во флеш)
         private DispatcherTimer? _corrLiveTimer;
         private bool _corrLiveAmpPending;
-        private bool _corrLivePhPending;        private FreqDisplayStyle _freqStyle = FreqDisplayStyle.Segment7;
+        private bool _corrLivePhPending;
+        private bool _corrLiveSMetrPending;
+        private bool _corrLivePlotTopPending;
+        private bool _corrLivePlotRangePending;
+        private FreqDisplayStyle _freqStyle = FreqDisplayStyle.Segment7;
         private bool _modeSeen;
 
         // Идентификация устройства и его версия (для строки под заголовком)
@@ -538,6 +542,9 @@ namespace SdrWpf
 
             CmbDrv.ItemsSource = new[] { "2 mA", "4 mA", "6 mA", "8 mA" };
             CmbDrv.SelectedIndex = 3;   // по умолчанию 8 мА (0x4F), как в WinForms
+
+            CmbXtalLoad.ItemsSource = new[] { "6 pF", "8 pF", "10 pF" };
+            CmbXtalLoad.SelectedIndex = 2; // по умолчанию 10 пФ (0xC0)
 
             _backlightInit = true;
             CmbBacklight.ItemsSource = BacklightItems();
@@ -3795,6 +3802,16 @@ namespace SdrWpf
                         }
                         break;
 
+                    case "XLOAD":
+                        if (int.TryParse(value, out int xload) &&
+                            (xload == 0x40 || xload == 0x80 || xload == 0xC0))
+                        {
+                            _uiUpdating = true;
+                            CmbXtalLoad.SelectedIndex = xload switch { 0x40 => 0, 0x80 => 1, _ => 2 };
+                            _uiUpdating = false;
+                        }
+                        break;
+
                     case "SMETR":
                         if (DateTime.Now >= _smetrHoldUntil && DateTime.Now >= _smetrEditUntil &&
                             int.TryParse(value, out int smetrVal))
@@ -5028,34 +5045,10 @@ namespace SdrWpf
             Cmd($"@SET AMPC {(ChkAmpCorr.IsChecked == true ? 1 : 0)}");
         }
 
-        private void BtnAmpSet_Click(object sender, RoutedEventArgs e)
-        {
-            if (!TryParseDouble(TxtAmp.Text, out double v)) return;
-
-            v = Math.Round(Math.Clamp(v, 0.5, 1.5), 3);
-            TxtAmp.Text = NumText.Format(v, "F3", 3);
-            _ampEditUntil = DateTime.MinValue;
-            _corrLiveAmpPending = false;
-            _ampHoldUntil = DateTime.Now.AddSeconds(1.5);
-            Cmd($"@SET AMP {v.ToString("F3", CultureInfo.InvariantCulture)}");
-        }
-
         private void ChkPhCorr_Changed(object sender, RoutedEventArgs e)
         {
             if (_uiUpdating) return;
             Cmd($"@SET PHC {(ChkPhCorr.IsChecked == true ? 1 : 0)}");
-        }
-
-        private void BtnPhSet_Click(object sender, RoutedEventArgs e)
-        {
-            if (!TryParseDouble(TxtPh.Text, out double v)) return;
-
-            v = Math.Round(Math.Clamp(v, -10.0, 10.0), 4);
-            TxtPh.Text = NumText.Format(v, "F4", 4);
-            _phEditUntil = DateTime.MinValue;
-            _corrLivePhPending = false;
-            _phHoldUntil = DateTime.Now.AddSeconds(1.5);
-            Cmd($"@SET PH {v.ToString("F4", CultureInfo.InvariantCulture)}");
         }
 
         private void ChkDcCorr_Changed(object sender, RoutedEventArgs e)
@@ -5079,9 +5072,11 @@ namespace SdrWpf
         private void ChkSetupMode_Changed(object sender, RoutedEventArgs e)
         {
             if (_uiUpdating) return;
+            ApplySetupMode(ChkSetupMode.IsChecked == true, restartCapture: true);
+        }
 
-            bool on = ChkSetupMode.IsChecked == true;
-
+        private void ApplySetupMode(bool on, bool restartCapture)
+        {
             if (on)
             {
                 // Для настройки по водопаду на дисплее SDR захват в приложении
@@ -5099,12 +5094,28 @@ namespace SdrWpf
 
             if (!on)
             {
-                bool restart = _setupModeWasCapturing;
+                bool restart = restartCapture && _setupModeWasCapturing;
                 _setupModeWasCapturing = false;
 
                 if (restart && _source?.IsRunning != true)
                     StartCapture();
             }
+        }
+
+        // Снять «Режим настройки» при закрытии окна параметров SDR или главного окна
+        private void ClearSetupModeForClose(bool restartCapture)
+        {
+            if (ChkSetupMode?.IsChecked != true)
+            {
+                if (!restartCapture) _setupModeWasCapturing = false;
+                return;
+            }
+
+            _uiUpdating = true;
+            ChkSetupMode.IsChecked = false;
+            _uiUpdating = false;
+
+            ApplySetupMode(false, restartCapture);
         }
 
         // ---- Подсветка дисплея и сводка параметров со страниц настроек МК ----
@@ -5167,38 +5178,7 @@ namespace SdrWpf
             Cmd($"@SET AGC {(on ? 1 : 0)}");
         }
 
-        private void BtnSMetrSet_Click(object sender, RoutedEventArgs e)
-        {
-            if (!int.TryParse((TxtSMetr?.Text ?? "").Trim(), out int v)) return;
-            v = Math.Clamp(v, 10, 90);          // SMETR_CORR_MIN..MAX
-            _sdrSMetr = v;
-            _smetrEditUntil = DateTime.MinValue;
-            _smetrHoldUntil = DateTime.Now.AddSeconds(1.5);
-            TxtSMetr!.Text = v.ToString(CultureInfo.InvariantCulture);
-            Cmd($"@SET SMETR {v}");
-        }
 
-        private void BtnPlotTopSet_Click(object sender, RoutedEventArgs e)
-        {
-            if (!int.TryParse((TxtPlotTop?.Text ?? "").Trim(), out int v)) return;
-            v = Math.Clamp(v, 0, 40);           // PLOT_TOP_MIN..MAX
-            _sdrPlotTop = v;
-            _plotTopEditUntil = DateTime.MinValue;
-            _plotTopHoldUntil = DateTime.Now.AddSeconds(1.5);
-            TxtPlotTop!.Text = v.ToString(CultureInfo.InvariantCulture);
-            Cmd($"@SET PLOTTOP {v}");
-        }
-
-        private void BtnPlotRangeSet_Click(object sender, RoutedEventArgs e)
-        {
-            if (!int.TryParse((TxtPlotRange?.Text ?? "").Trim(), out int v)) return;
-            v = Math.Clamp(v, 50, 90);          // PLOT_RANGE_MIN..MAX
-            _sdrPlotRange = v;
-            _plotRangeEditUntil = DateTime.MinValue;
-            _plotRangeHoldUntil = DateTime.Now.AddSeconds(1.5);
-            TxtPlotRange!.Text = v.ToString(CultureInfo.InvariantCulture);
-            Cmd($"@SET PLOTRANGE {v}");
-        }
 
         // Сброс амплитудной и фазовой коррекции на всех диапазонах
         private void BtnResetCorr_Click(object sender, RoutedEventArgs e)
@@ -5222,6 +5202,9 @@ namespace SdrWpf
             _phEditUntil = DateTime.MinValue;
             _corrLiveAmpPending = false;
             _corrLivePhPending = false;
+            _corrLiveSMetrPending = false;
+            _corrLivePlotTopPending = false;
+            _corrLivePlotRangePending = false;
         }
 
         // ---- Колесо мыши над числовыми полями коррекций ----
@@ -5244,10 +5227,37 @@ namespace SdrWpf
                 _corrLivePhPending = true;
                 ScheduleCorrLive();
             }
-            else if (ReferenceEquals(box, TxtSMetr)) _smetrEditUntil = until;
-            else if (ReferenceEquals(box, TxtPlotTop)) _plotTopEditUntil = until;
-            else if (ReferenceEquals(box, TxtPlotRange)) _plotRangeEditUntil = until;
-            else if (ReferenceEquals(box, TxtXtall)) _xtalEditUntil = until;
+            else if (ReferenceEquals(box, TxtSMetr))
+            {
+                _smetrEditUntil = until;
+                _corrLiveSMetrPending = true;
+                ScheduleCorrLive();
+            }
+            else if (ReferenceEquals(box, TxtPlotTop))
+            {
+                _plotTopEditUntil = until;
+                _corrLivePlotTopPending = true;
+                ScheduleCorrLive();
+            }
+            else if (ReferenceEquals(box, TxtPlotRange))
+            {
+                _plotRangeEditUntil = until;
+                _corrLivePlotRangePending = true;
+                ScheduleCorrLive();
+            }
+            else if (ReferenceEquals(box, TxtXtall))
+            {
+                _xtalEditUntil = until;
+
+                // Ввод частоты опорника применяется сразу (без кнопки «Задать»)
+                // после короткой паузы, чтобы не отправлять промежуточные значения.
+                string text = (box.Text ?? "").Trim();
+                if (ulong.TryParse(text, NumberStyles.Integer, CultureInfo.InvariantCulture, out ulong xtal) &&
+                    xtal >= 1_000_000UL && xtal <= 29_999_999UL)
+                    ScheduleXtallApply(xtal);
+                else
+                    _xtalWheelTimer?.Stop(); // не применяем устаревшее значение, пока ввод невалиден
+            }
         }
 
         // Отложенное живое применение I/Q при вводе с клавиатуры
@@ -5277,7 +5287,7 @@ namespace SdrWpf
                 {
                     a = Math.Round(a, 3);
                     _ampHoldUntil = DateTime.Now.AddSeconds(1.5);
-                    Cmd($"@SET AMPL {a.ToString("F3", CultureInfo.InvariantCulture)}");
+                    Cmd($"@SET AMP {a.ToString("F3", CultureInfo.InvariantCulture)}");
                 }
             }
 
@@ -5289,7 +5299,46 @@ namespace SdrWpf
                 {
                     p = Math.Round(p, 4);
                     _phHoldUntil = DateTime.Now.AddSeconds(1.5);
-                    Cmd($"@SET PHL {p.ToString("F4", CultureInfo.InvariantCulture)}");
+                    Cmd($"@SET PH {p.ToString("F4", CultureInfo.InvariantCulture)}");
+                }
+            }
+
+            if (_corrLiveSMetrPending)
+            {
+                _corrLiveSMetrPending = false;
+
+                if (int.TryParse((TxtSMetr.Text ?? "").Trim(), out int smetr) &&
+                    smetr >= 10 && smetr <= 90)
+                {
+                    _sdrSMetr = smetr;
+                    _smetrHoldUntil = DateTime.Now.AddSeconds(1.5);
+                    Cmd($"@SET SMETR {smetr}");
+                }
+            }
+
+            if (_corrLivePlotTopPending)
+            {
+                _corrLivePlotTopPending = false;
+
+                if (int.TryParse((TxtPlotTop.Text ?? "").Trim(), out int plotTop) &&
+                    plotTop >= 0 && plotTop <= 40)
+                {
+                    _sdrPlotTop = plotTop;
+                    _plotTopHoldUntil = DateTime.Now.AddSeconds(1.5);
+                    Cmd($"@SET PLOTTOP {plotTop}");
+                }
+            }
+
+            if (_corrLivePlotRangePending)
+            {
+                _corrLivePlotRangePending = false;
+
+                if (int.TryParse((TxtPlotRange.Text ?? "").Trim(), out int plotRange) &&
+                    plotRange >= 50 && plotRange <= 90)
+                {
+                    _sdrPlotRange = plotRange;
+                    _plotRangeHoldUntil = DateTime.Now.AddSeconds(1.5);
+                    Cmd($"@SET PLOTRANGE {plotRange}");
                 }
             }
         }
@@ -5307,24 +5356,30 @@ namespace SdrWpf
                 if (!TryParseDouble(box.Text, out double v)) v = 1.0;
                 v = Math.Round(Math.Clamp(v + dir * (ctrl ? 0.1 : 0.001), 0.5, 1.5), 3);
                 box.Text = NumText.Format(v, "F3", 3);
-                _corrLiveAmpPending = false;
+                _ampEditUntil = DateTime.MinValue;
                 _ampHoldUntil = now.AddSeconds(1.5);
                 Cmd($"@SET AMPL {v.ToString("F3", CultureInfo.InvariantCulture)}");
+                // Через паузу сохраняем значение во флеш (как у опорника)
+                _corrLiveAmpPending = true;
+                ScheduleCorrLive();
             }
             else if (ReferenceEquals(box, TxtPh))
             {
                 if (!TryParseDouble(box.Text, out double v)) v = 0.0;
                 v = Math.Round(Math.Clamp(v + dir * (ctrl ? 0.01 : 0.0001), -10.0, 10.0), 4);
                 box.Text = NumText.Format(v, "F4", 4);
-                _corrLivePhPending = false;
+                _phEditUntil = DateTime.MinValue;
                 _phHoldUntil = now.AddSeconds(1.5);
                 Cmd($"@SET PHL {v.ToString("F4", CultureInfo.InvariantCulture)}");
+                _corrLivePhPending = true;
+                ScheduleCorrLive();
             }
             else if (ReferenceEquals(box, TxtSMetr))
             {
                 if (!int.TryParse(box.Text, out int v)) v = 55;     // SMETR_CORR_DEF
                 v = Math.Clamp(v + (dir > 0 ? 1 : -1), 10, 90);
                 box.Text = v.ToString(CultureInfo.InvariantCulture);
+                _corrLiveSMetrPending = false;
                 _sdrSMetr = v;
                 _smetrHoldUntil = now.AddSeconds(1.5);
                 Cmd($"@SET SMETR {v}");
@@ -5334,6 +5389,7 @@ namespace SdrWpf
                 if (!int.TryParse(box.Text, out int v)) v = 5;      // PLOT_TOP_DEF
                 v = Math.Clamp(v + (dir > 0 ? 1 : -1), 0, 40);
                 box.Text = v.ToString(CultureInfo.InvariantCulture);
+                _corrLivePlotTopPending = false;
                 _sdrPlotTop = v;
                 _plotTopHoldUntil = now.AddSeconds(1.5);
                 Cmd($"@SET PLOTTOP {v}");
@@ -5343,18 +5399,19 @@ namespace SdrWpf
                 if (!int.TryParse(box.Text, out int v)) v = 70;     // PLOT_RANGE_DEF
                 v = Math.Clamp(v + (dir > 0 ? 1 : -1), 50, 90);
                 box.Text = v.ToString(CultureInfo.InvariantCulture);
+                _corrLivePlotRangePending = false;
                 _sdrPlotRange = v;
                 _plotRangeHoldUntil = now.AddSeconds(1.5);
                 Cmd($"@SET PLOTRANGE {v}");
             }
             else if (ReferenceEquals(box, TxtXtall))
             {
-                // Опорник: без Ctrl ±1 Гц, Ctrl ±100 Гц, Ctrl+Shift ±1000 Гц.
+                // Опорник: ±1 Гц; Ctrl ±10 Гц; Ctrl+Alt ±100 Гц.
                 // Пишем во флеш не на каждый щелчок, а после паузы 400 мс.
                 if (!ulong.TryParse(box.Text, out ulong v)) v = 25_001_000UL;   // типичное значение
 
-                bool shift = (Keyboard.Modifiers & ModifierKeys.Shift) != 0;
-                long step = ctrl ? (shift ? 1000L : 100L) : 1L;
+                bool alt = (Keyboard.Modifiers & ModifierKeys.Alt) != 0;
+                long step = ctrl ? (alt ? 100L : 10L) : 1L;
                 long nv = (long)v + (dir > 0 ? step : -step);
                 nv = Math.Clamp(nv, 1_000_000L, 29_999_999L);
 
@@ -5456,6 +5513,8 @@ namespace SdrWpf
 
             win.Closed += (_, _) =>
             {
+                ClearSetupModeForClose(restartCapture: true);
+
                 win.ContentHost.Children.Remove(CardParameters);
                 win.ContentHost.Children.Remove(CardCorrections);
                 ParamsHost.Children.Add(CardParameters);
@@ -5516,14 +5575,6 @@ namespace SdrWpf
 
             _xtalWheelTimer.Stop();
             _xtalWheelTimer.Start();
-        }
-
-        private void BtnXtallSet_Click(object sender, RoutedEventArgs e)
-        {
-            string text = (TxtXtall.Text ?? "").Trim();
-            if (!ulong.TryParse(text, NumberStyles.Integer, CultureInfo.InvariantCulture, out ulong hz)) return;
-
-            ApplyXtall(hz);
         }
 
         // Запись опорной частоты: диапазон, отправка в МК и возврат на прежнюю частоту
@@ -5987,6 +6038,15 @@ namespace SdrWpf
 
             int code = 0x4C + CmbDrv.SelectedIndex;
             Cmd($"@SET DRV 0x{code:X}");
+        }
+
+        private void CmbXtalLoad_SelectionChanged(object sender, SelectionChangedEventArgs e)
+        {
+            if (_uiUpdating || CmbXtalLoad.SelectedIndex < 0) return;
+
+            // 6 pF = 0x40, 8 pF = 0x80, 10 pF = 0xC0 (регистр XTAL_CL Si5351)
+            int code = 0x40 * (CmbXtalLoad.SelectedIndex + 1);
+            Cmd($"@SET XLOAD 0x{code:X}");
         }
 
         private void ChkTim8_Changed(object sender, RoutedEventArgs e)
@@ -8517,6 +8577,7 @@ namespace SdrWpf
             IniFile.Set("TCI", "Enabled", 0);
             _terminal?.Close();
             _freqManager?.Close();
+            ClearSetupModeForClose(restartCapture: false);
             StopSource();
 
             // При закрытии приложения мостик принудительно выключаем.

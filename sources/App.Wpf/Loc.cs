@@ -341,8 +341,9 @@ namespace SdrWpf
             "CatPortBusyHint" => ru
                 ? "Порт занят другой программой (OmniRig, LogHX, WSJT-X и т.п.). Закройте её или освободите порт."
                 : "The port is occupied by another program (OmniRig, LogHX, WSJT-X, etc.). Close it or free the port.",
-                "Xtall" => ru ? "Частота опорника, Гц" : "Reference frequency, Hz",
+                "Xtall" => ru ? "Частота опорника Si5351, Гц" : "Si5351 reference frequency, Hz",
                 "SiDriver" => ru ? "Ток драйвера Si5351" : "Si5351 drive current",
+                "SiXtalLoad" => ru ? "Конденсаторы опорника Si5351" : "Si5351 crystal load caps",
                 "Tim8" => ru ? "PWM TIM8 (PC7) — тактирование АЦП, ≈96 кГц (тест)"
                               : "TIM8 PWM (PC7) — ADC clock, ~96 kHz (test)",
                 "Tim15" => ru ? "PWM TIM15 (PE5) — тактирование ЦАП, 48 кГц (тест)"
