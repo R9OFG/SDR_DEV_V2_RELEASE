@@ -9,6 +9,7 @@
  * Окно параметров SDR (служебные настройки и команды).
  */
 
+using System;
 using System.ComponentModel;
 using System.Windows;
 using System.Windows.Controls;
@@ -40,6 +41,21 @@ namespace SdrWpf
         }
 
         public StackPanel ContentHost => Host;
+
+        public event Action? SaveSettingsRequested;
+        public event Action? LoadSettingsRequested;
+
+        public void SetSettingsButtonsEnabled(bool enabled)
+        {
+            if (BtnSaveSettings != null) BtnSaveSettings.IsEnabled = enabled;
+            if (BtnLoadSettings != null) BtnLoadSettings.IsEnabled = enabled;
+        }
+
+        private void BtnSaveSettings_Click(object sender, RoutedEventArgs e)
+            => SaveSettingsRequested?.Invoke();
+
+        private void BtnLoadSettings_Click(object sender, RoutedEventArgs e)
+            => LoadSettingsRequested?.Invoke();
 
         private void RestoreFromIni()
         {

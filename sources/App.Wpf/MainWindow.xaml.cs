@@ -15,7 +15,9 @@ using System.Globalization;
 using System.IO;
 using System.IO.Ports;
 using System.Reflection;
+using System.Text;
 using System.Threading;
+using Microsoft.Win32;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
@@ -208,6 +210,9 @@ namespace SdrWpf
         private bool _uacSsbWarned;
         private ParamsWindow? _paramsWindow;
         private TxSetupWindow? _txSetupWindow;
+        private TaskCompletionSource<string>? _flashCmdTcs;
+        private string _flashCmdExpect = "";
+        private bool _backupBusy;
         private DateTime _lastFreqEdit = DateTime.MinValue;
         private DateTime _lastFreeOffsetSync = DateTime.MinValue;
         private ulong? _pendingLo;
@@ -3411,6 +3416,14 @@ namespace SdrWpf
                 if (!quiet || _terminal != null)
                     Log("← " + msg);
 
+                if (_flashCmdTcs != null &&
+                    (msg.StartsWith("@ERR ", StringComparison.Ordinal) ||
+                     (_flashCmdExpect.Length > 0 &&
+                      msg.StartsWith(_flashCmdExpect, StringComparison.Ordinal))))
+                {
+                    _flashCmdTcs.TrySetResult(msg);
+                }
+
                 if (msg.StartsWith("[CAT Error]", StringComparison.Ordinal))
                     ShowCatError(msg);
 
@@ -5518,6 +5531,8 @@ namespace SdrWpf
             ParamsHost.Children.Remove(CardCorrections);
             win.ContentHost.Children.Add(CardParameters);
             win.ContentHost.Children.Add(CardCorrections);
+            win.SaveSettingsRequested += async () => await SaveSdrBackupAsync();
+            win.LoadSettingsRequested += async () => await LoadSdrBackupAsync();
 
             win.Closed += (_, _) =>
             {
@@ -5558,6 +5573,489 @@ namespace SdrWpf
             _txSetupWindow = win;
             win.SetConnected(_cat?.IsConnected == true && _deviceIdentified);
             win.Show();
+        }
+
+        // ==================================================================
+        // Резервное копирование флеша параметров SDR (папка BuckUp)
+        // ==================================================================
+        private const int FlashBackupSize = 8192;   // сектора A+B W25Q64 (параметры)
+        private const int FlashChunkSize = 128;
+
+        private static string BackupFolder => Path.Combine(AppContext.BaseDirectory, "BuckUp");
+
+        private Window BackupOwner => _paramsWindow is { IsLoaded: true } ? _paramsWindow : this;
+
+        private bool CheckFlashBackupFirmware()
+        {
+            if (string.IsNullOrWhiteSpace(_deviceFw)) return true;
+
+            string[] parts = _deviceFw.Trim().Split(' ')[0].Split('.');
+            if (parts.Length < 3 ||
+                !int.TryParse(parts[0], out int major) ||
+                !int.TryParse(parts[1], out int minor) ||
+                !int.TryParse(parts[2], out int patch))
+                return true;
+
+            bool ok = major > 2 || (major == 2 && (minor > 0 || (minor == 0 && patch >= 200)));
+            if (!ok)
+            {
+                MessageBox.Show(BackupOwner,
+                    string.Format(CultureInfo.CurrentCulture, Loc.Instance.Text("BackupNeedFw"), _deviceFw),
+                    Loc.Instance.Text("BackupTitle"), MessageBoxButton.OK, MessageBoxImage.Warning);
+                return false;
+            }
+            return true;
+        }
+
+        private string FlashFailDetail(string stage, string? response)
+            => string.Format(CultureInfo.CurrentCulture, Loc.Instance.Text("BackupFailDetail"),
+                stage, response ?? Loc.Instance.Text("BackupTimeout"),
+                string.IsNullOrEmpty(_deviceFw) ? "?" : _deviceFw);
+
+        private async Task<string?> SendFlashCommandAsync(string command, string expectPrefix, int timeoutMs)
+        {
+            if (_cat?.IsConnected != true) return null;
+
+            var tcs = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+            _flashCmdExpect = expectPrefix;
+            _flashCmdTcs = tcs;
+            _cat.SendCommand(command);
+
+            Task completed = await Task.WhenAny(tcs.Task, Task.Delay(timeoutMs));
+            if (ReferenceEquals(_flashCmdTcs, tcs))
+            {
+                _flashCmdTcs = null;
+                _flashCmdExpect = "";
+            }
+
+            return completed == tcs.Task ? tcs.Task.Result : null;
+        }
+
+        private static int FlashHexNibble(char c)
+        {
+            if (c >= '0' && c <= '9') return c - '0';
+            if (c >= 'A' && c <= 'F') return c - 'A' + 10;
+            if (c >= 'a' && c <= 'f') return c - 'a' + 10;
+            return -1;
+        }
+
+        private static string FlashToHex(byte[] data, int offset, int len)
+        {
+            var sb = new StringBuilder(len * 2);
+            for (int i = 0; i < len; i++)
+                sb.Append(data[offset + i].ToString("X2", CultureInfo.InvariantCulture));
+            return sb.ToString();
+        }
+
+        private static bool TryParseFlashRead(string msg, int expectedOffset, int expectedLen, byte[] dest)
+        {
+            if (!msg.StartsWith("@FLASH ", StringComparison.Ordinal)) return false;
+
+            string body = msg[7..].TrimEnd(';');
+            int sp = body.IndexOf(' ');
+            if (sp <= 0) return false;
+
+            if (!int.TryParse(body[..sp], NumberStyles.Integer, CultureInfo.InvariantCulture, out int off) ||
+                off != expectedOffset)
+                return false;
+
+            string hex = body[(sp + 1)..].Trim();
+            if (hex.Length != expectedLen * 2) return false;
+
+            for (int i = 0; i < expectedLen; i++)
+            {
+                int hi = FlashHexNibble(hex[i * 2]);
+                int lo = FlashHexNibble(hex[i * 2 + 1]);
+                if (hi < 0 || lo < 0) return false;
+                dest[expectedOffset + i] = (byte)((hi << 4) | lo);
+            }
+
+            return true;
+        }
+
+        private static bool IsValidFlashDump(byte[] data)
+        {
+            if (data.Length != FlashBackupSize) return false;
+
+            int valid = 0;
+            for (int off = 0; off < FlashBackupSize; off += 8)
+            {
+                uint key = BitConverter.ToUInt32(data, off);
+                uint value = BitConverter.ToUInt32(data, off + 4);
+
+                if (key == 0xFFFFFFFFu && value == 0xFFFFFFFFu)
+                    continue;
+
+                uint hi = key >> 24;
+                uint low = key & 0x00FFFFFFu;
+
+                bool validKey =
+                    (low == 0x00ABCDEFu &&
+                     ((hi >= 0x01u && hi <= 0x24u) || (hi >= 0x75u && hi <= 0x90u))) ||
+                    (hi == 0x25u && low >= 0x00ABCDEFu && low <= 0x00ABCE20u);
+
+                if (!validKey)
+                    return false;
+
+                valid++;
+            }
+
+            return valid > 0;
+        }
+
+        private async Task SaveSdrBackupAsync()
+        {
+            if (_backupBusy) return;
+
+            if (_cat?.IsConnected != true || !_deviceIdentified)
+            {
+                MessageBox.Show(BackupOwner, Loc.Instance.Text("BackupNoDevice"),
+                    Loc.Instance.Text("BackupTitle"), MessageBoxButton.OK, MessageBoxImage.Warning);
+                return;
+            }
+
+            if (!CheckFlashBackupFirmware()) return;
+
+            _backupBusy = true;
+            _paramsWindow?.SetSettingsButtonsEnabled(false);
+
+            bool catPollWas = _catPollTimer?.IsEnabled == true;
+            bool txPollWas = _txStatPollTimer?.IsEnabled == true;
+            _catPollTimer?.Stop();
+            _txStatPollTimer?.Stop();
+            _txSetupWindow?.SetExternalUpdate(true);
+
+            try
+            {
+                byte[] flash = new byte[FlashBackupSize];
+
+                for (int off = 0; off < FlashBackupSize; off += FlashChunkSize)
+                {
+                    bool ok = false;
+                    string? lastResp = null;
+                    for (int attempt = 0; attempt < 3 && !ok; attempt++)
+                    {
+                        string? resp = await SendFlashCommandAsync(
+                            $"@GET FLASH {off} {FlashChunkSize}",
+                            $"@FLASH {off} ", 1500);
+                        lastResp = resp;
+
+                        if (resp == null) continue;
+                        if (resp.StartsWith("@ERR ", StringComparison.Ordinal)) break;
+                        if (TryParseFlashRead(resp, off, FlashChunkSize, flash)) ok = true;
+                    }
+
+                    if (!ok)
+                        throw new InvalidOperationException(
+                            FlashFailDetail(string.Format(CultureInfo.CurrentCulture,
+                                Loc.Instance.Text("BackupStageBlock"), off), lastResp));
+                }
+
+                string dir = BackupFolder;
+                Directory.CreateDirectory(dir);
+
+                DateTime now = DateTime.Now;
+                string baseName = $"Travel-SDR_{now:dd-MM-yy_HH-mm-ss}";
+                string path = Path.Combine(dir, baseName + ".bin");
+                int n = 2;
+                while (File.Exists(path))
+                    path = Path.Combine(dir, $"{baseName}_{n++}.bin");
+
+                File.WriteAllBytes(path, flash);
+                Log($"Дамп флеша сохранён: {path}");
+
+                MessageBox.Show(BackupOwner,
+                    string.Format(CultureInfo.CurrentCulture, Loc.Instance.Text("BackupSaved"), path),
+                    Loc.Instance.Text("BackupTitle"), MessageBoxButton.OK, MessageBoxImage.Information);
+            }
+            catch (Exception ex)
+            {
+                Log($"Ошибка чтения флеша: {ex.Message}");
+                MessageBox.Show(BackupOwner,
+                    string.Format(CultureInfo.CurrentCulture, Loc.Instance.Text("BackupSaveFailed"), ex.Message),
+                    Loc.Instance.Text("BackupTitle"), MessageBoxButton.OK, MessageBoxImage.Warning);
+            }
+            finally
+            {
+                if (catPollWas) _catPollTimer?.Start();
+                if (txPollWas) _txStatPollTimer?.Start();
+                _txSetupWindow?.SetExternalUpdate(false);
+                _backupBusy = false;
+                _paramsWindow?.SetSettingsButtonsEnabled(true);
+            }
+        }
+
+        private async Task LoadSdrBackupAsync()
+        {
+            await Task.CompletedTask;
+            if (_backupBusy) return;
+
+            if (_cat?.IsConnected != true || !_deviceIdentified)
+            {
+                MessageBox.Show(BackupOwner, Loc.Instance.Text("BackupNoDevice"),
+                    Loc.Instance.Text("BackupTitle"), MessageBoxButton.OK, MessageBoxImage.Warning);
+                return;
+            }
+
+            if (_txState)
+            {
+                MessageBox.Show(BackupOwner, Loc.Instance.Text("BackupNotTx"),
+                    Loc.Instance.Text("BackupTitle"), MessageBoxButton.OK, MessageBoxImage.Warning);
+                return;
+            }
+
+            if (!CheckFlashBackupFirmware()) return;
+
+            string dir = BackupFolder;
+            var dlg = new OpenFileDialog
+            {
+                Title = Loc.Instance.Text("BackupTitle"),
+                Filter = Loc.Instance.Text("BackupFileFilter"),
+                InitialDirectory = Directory.Exists(dir) ? dir : AppContext.BaseDirectory,
+                CheckFileExists = true
+            };
+            if (dlg.ShowDialog(BackupOwner) != true) return;
+
+            string path = dlg.FileName;
+            byte[] data;
+            try
+            {
+                data = File.ReadAllBytes(path);
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show(BackupOwner,
+                    string.Format(CultureInfo.CurrentCulture, Loc.Instance.Text("BackupLoadFailed"), ex.Message),
+                    Loc.Instance.Text("BackupTitle"), MessageBoxButton.OK, MessageBoxImage.Warning);
+                return;
+            }
+
+            if (!IsValidFlashDump(data))
+            {
+                MessageBox.Show(BackupOwner, Loc.Instance.Text("BackupBadFormat"),
+                    Loc.Instance.Text("BackupTitle"), MessageBoxButton.OK, MessageBoxImage.Warning);
+                return;
+            }
+
+            MessageBoxResult answer = MessageBox.Show(BackupOwner,
+                string.Format(CultureInfo.CurrentCulture, Loc.Instance.Text("BackupLoadAsk"), Path.GetFileName(path)),
+                Loc.Instance.Text("BackupTitle"),
+                MessageBoxButton.OKCancel, MessageBoxImage.Question, MessageBoxResult.Cancel);
+            if (answer != MessageBoxResult.OK) return;
+
+            _backupBusy = true;
+            _paramsWindow?.SetSettingsButtonsEnabled(false);
+
+            bool catPollWas = _catPollTimer?.IsEnabled == true;
+            bool txPollWas = _txStatPollTimer?.IsEnabled == true;
+            _catPollTimer?.Stop();
+            _txStatPollTimer?.Stop();
+            _txSetupWindow?.SetExternalUpdate(true);
+
+            _ampHoldUntil = _phHoldUntil = _smetrHoldUntil = _plotTopHoldUntil = _plotRangeHoldUntil = _xtalHoldUntil = DateTime.MaxValue;
+            _ampEditUntil = _phEditUntil = _smetrEditUntil = _plotTopEditUntil = _plotRangeEditUntil = _xtalEditUntil = DateTime.MinValue;
+            _corrLiveTimer?.Stop();
+            _corrLiveAmpPending = false;
+            _corrLivePhPending = false;
+            _corrLiveSMetrPending = false;
+            _corrLivePlotTopPending = false;
+            _corrLivePlotRangePending = false;
+
+            try
+            {
+                string? writeError = ShowFlashWriteModal(data);
+                if (writeError == null)
+                {
+                    Log($"Дамп флеша записан: {path}");
+                    MessageBox.Show(BackupOwner,
+                        string.Format(CultureInfo.CurrentCulture, Loc.Instance.Text("BackupLoaded"), path),
+                        Loc.Instance.Text("BackupTitle"), MessageBoxButton.OK, MessageBoxImage.Information);
+                }
+                else
+                {
+                    Log($"Ошибка записи флеша: {writeError}");
+                    MessageBox.Show(BackupOwner,
+                        string.Format(CultureInfo.CurrentCulture, Loc.Instance.Text("BackupLoadFailed"), writeError),
+                        Loc.Instance.Text("BackupTitle"), MessageBoxButton.OK, MessageBoxImage.Warning);
+                }
+            }
+            finally
+            {
+                if (_cat?.IsConnected == true)
+                {
+                    _lastFreeOffsetSync = DateTime.MinValue;
+                    _lastFreqEdit = DateTime.MinValue;
+                    _pendingLo = null;
+                }
+
+                DateTime release = DateTime.MinValue;
+                _ampHoldUntil = _phHoldUntil = _smetrHoldUntil = _plotTopHoldUntil = _plotRangeHoldUntil = _xtalHoldUntil = release;
+
+                if (catPollWas) _catPollTimer?.Start();
+                if (txPollWas) _txStatPollTimer?.Start();
+                _txSetupWindow?.SetExternalUpdate(false);
+
+                if (_cat?.IsConnected == true)
+                {
+                    _cat.CmdStat();
+                    _cat.SendCommand("@GET TXSTAT");
+                }
+
+                _backupBusy = false;
+                _paramsWindow?.SetSettingsButtonsEnabled(true);
+            }
+        }
+
+        // Модальное окно на время записи дампа: блокирует остальные окна приложения
+        private string? ShowFlashWriteModal(byte[] data)
+        {
+            string? error = null;
+            bool allowClose = false;
+
+            var win = new Window
+            {
+                Title = Loc.Instance.Text("BackupTitle"),
+                Owner = this,
+                WindowStartupLocation = WindowStartupLocation.CenterScreen,
+                ResizeMode = ResizeMode.NoResize,
+                SizeToContent = SizeToContent.Height,
+                Width = 430,
+                ShowInTaskbar = false,
+                FontFamily = new FontFamily("Segoe UI"),
+            };
+            win.SetResourceReference(Window.BackgroundProperty, "BgBrush");
+            win.SetResourceReference(Window.ForegroundProperty, "TextBrush");
+
+            var root = new StackPanel { Margin = new Thickness(18) };
+
+            var status = new TextBlock
+            {
+                Text = Loc.Instance.Text("BackupWriting"),
+                TextWrapping = TextWrapping.Wrap,
+                FontSize = 13,
+            };
+
+            var hint = new TextBlock
+            {
+                Text = Loc.Instance.Text("BackupWritingDevice"),
+                TextWrapping = TextWrapping.Wrap,
+                FontSize = 11,
+                Margin = new Thickness(0, 6, 0, 10),
+            };
+            hint.SetResourceReference(TextBlock.ForegroundProperty, "MutedBrush");
+
+            var progress = new ProgressBar
+            {
+                Minimum = 0,
+                Maximum = FlashBackupSize / FlashChunkSize,
+                Height = 16,
+                Value = 0,
+            };
+
+            root.Children.Add(status);
+            root.Children.Add(hint);
+            root.Children.Add(progress);
+            win.Content = root;
+
+            win.Closing += (_, e) =>
+            {
+                if (!allowClose) e.Cancel = true;
+            };
+
+            win.Loaded += async (_, _) =>
+            {
+                try
+                {
+                    await WriteFlashDumpAsync(data,
+                        (block, total) =>
+                        {
+                            progress.Value = block;
+                            status.Text = string.Format(CultureInfo.CurrentCulture,
+                                Loc.Instance.Text("BackupWritingBlock"), block, total);
+                        },
+                        () =>
+                        {
+                            status.Text = Loc.Instance.Text("BackupWritingCommit");
+                        });
+                }
+                catch (Exception ex)
+                {
+                    error = ex.Message;
+                }
+                finally
+                {
+                    allowClose = true;
+                    win.Close();
+                }
+            };
+
+            // Блокируем все остальные окна приложения на время записи
+            var disabled = new List<Window>();
+            foreach (Window w in Application.Current.Windows)
+            {
+                if (ReferenceEquals(w, win) || ReferenceEquals(w, this)) continue;
+                if (w.IsEnabled)
+                {
+                    w.IsEnabled = false;
+                    disabled.Add(w);
+                }
+            }
+
+            try
+            {
+                win.ShowDialog();
+            }
+            finally
+            {
+                foreach (Window w in disabled)
+                {
+                    if (w.IsLoaded) w.IsEnabled = true;
+                }
+            }
+
+            return error;
+        }
+
+        private async Task WriteFlashDumpAsync(byte[] data, Action<int, int>? onBlock, Action? onCommit)
+        {
+            const int totalBlocks = FlashBackupSize / FlashChunkSize;
+
+            string? beginResp = await SendFlashCommandAsync("@SET FLASHB 1", "@FLASHB ", 1000);
+            if (beginResp == null || !beginResp.StartsWith("@FLASHB ", StringComparison.Ordinal))
+                throw new InvalidOperationException(
+                    FlashFailDetail(Loc.Instance.Text("BackupStageBegin"), beginResp));
+
+            for (int off = 0; off < FlashBackupSize; off += FlashChunkSize)
+            {
+                string hex = FlashToHex(data, off, FlashChunkSize);
+                string cmd = $"@SET FLASHW {off} {hex}";
+                // CAT-кадр приходит в приложение без завершающей ';'
+                string expect = $"@FLASHW {off}";
+
+                bool ok = false;
+                string? lastResp = null;
+                for (int attempt = 0; attempt < 3 && !ok; attempt++)
+                {
+                    string? resp = await SendFlashCommandAsync(cmd, expect, 1500);
+                    lastResp = resp;
+                    if (resp == null) continue;
+                    if (resp.StartsWith("@ERR ", StringComparison.Ordinal)) break;
+                    if (resp.StartsWith(expect, StringComparison.Ordinal)) ok = true;
+                }
+
+                if (!ok)
+                    throw new InvalidOperationException(
+                        FlashFailDetail(string.Format(CultureInfo.CurrentCulture,
+                            Loc.Instance.Text("BackupStageBlock"), off), lastResp));
+
+                onBlock?.Invoke(off / FlashChunkSize + 1, totalBlocks);
+            }
+
+            onCommit?.Invoke();
+            string? endResp = await SendFlashCommandAsync("@SET FLASHE 1", "@FLASHE ", 6000);
+            if (endResp == null || !endResp.StartsWith("@FLASHE ", StringComparison.Ordinal))
+                throw new InvalidOperationException(
+                    FlashFailDetail(Loc.Instance.Text("BackupStageCommit"), endResp));
         }
 
         private void ChkNotch_Changed(object sender, RoutedEventArgs e)

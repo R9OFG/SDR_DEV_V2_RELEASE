@@ -400,6 +400,27 @@ namespace SdrWpf
             }
         }
 
+        /// <summary>
+        /// Пауза опроса и приёма @TXSTAT на время массовой загрузки настроек
+        /// (чтобы промежуточные ответы не перебивали поля), затем обновление из МК.
+        /// </summary>
+        public void SetExternalUpdate(bool active)
+        {
+            if (active)
+            {
+                _pollTimer.Stop();
+                _sendTimer.Stop();
+                _pending.Clear();
+            }
+            else if (_connected)
+            {
+                _sliderEditAt.Clear();
+                _pollTimer.Start();
+                _sendCommand("@GET UACMON");
+                _sendCommand("@GET TXSTAT");
+            }
+        }
+
         /// <summary>Обработка ответов CAT, относящихся к этому окну.</summary>
         public void HandleCatMessage(string msg)
         {
