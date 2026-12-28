@@ -2300,8 +2300,8 @@ namespace SdrWpf
             bool cat = _cat?.IsConnected == true;
             BtnConnect.Content = Loc.Instance.Text(cat ? "Disconnect" : "Connect");
 
-            // PTT доступен только при связи с устройством, работающем захвате
-            // и передающей моде (LSB/USB); в CW/AM/FM кнопка заблокирована.
+            // PTT доступен только при связи с устройством, работающем захвате,
+            // в передающей моде (LSB/USB) и на 80/40/20/15/10 м.
             BtnPtt.IsEnabled = cat && running && TxModeAllowed;
             BtnPtt.Content = _txState ? "TX" : Loc.Instance.Text("Ptt");
             BtnPtt.Tag = _txState ? "tx" : null;
@@ -7520,6 +7520,7 @@ namespace SdrWpf
 
             FreqDisplay.SetValueSilent((ulong)shown);
             SyncBandByFrequency((ulong)shown);
+            UpdateButtons();
         }
 
         // Отправка LO в устройство (без сброса сдвига ±10 кГц)
@@ -8411,8 +8412,8 @@ namespace SdrWpf
                 bool changed = _demod.Mode != m;
                 _demod.Mode = m;
 
-                // Передача разрешена только в LSB/USB: при смене моды на CW/AM/FM
-                // во время TX снимаем PTT и возвращаемся в RX.
+                // Передача разрешена только в LSB/USB на 80/40/20/15/10 м:
+                // при недопустимой моде во время TX снимаем PTT и возвращаемся в RX.
                 if (_txState && !IsTxModeAllowed(m))
                 {
                     if (_cat?.IsConnected == true) _cat.CmdPtt(false);
@@ -8618,11 +8619,22 @@ namespace SdrWpf
                 e.Handled = true;
         }
 
-        // Передача разрешена только в LSB/USB (CW/AM/FM — запрещена)
-        private bool TxModeAllowed => _demod.Mode is DemodMode.LSB or DemodMode.USB;
+        // Разрешение передачи по частоте: только 80/40/20/15/10 м.
+        private static bool IsTxBandFrequency(ulong hz) =>
+            (hz >= 3_500_000 && hz < 3_800_000) ||     // 80 м
+            (hz >= 7_000_000 && hz < 7_200_000) ||     // 40 м
+            (hz >= 14_000_000 && hz < 14_350_000) ||   // 20 м
+            (hz >= 21_000_000 && hz < 21_450_000) ||   // 15 м
+            (hz >= 28_000_000 && hz < 30_000_000);     // 10 м
 
-        private static bool IsTxModeAllowed(DemodMode mode) =>
-            mode is DemodMode.LSB or DemodMode.USB;
+        private bool TxBandAllowed => IsTxBandFrequency(DisplayFrequency());
+
+        // Передача разрешена только в LSB/USB и на 80/40/20/15/10 м
+        private bool TxModeAllowed =>
+            (_demod.Mode is DemodMode.LSB or DemodMode.USB) && TxBandAllowed;
+
+        private bool IsTxModeAllowed(DemodMode mode) =>
+            (mode is DemodMode.LSB or DemodMode.USB) && TxBandAllowed;
 
         // Общее переключение TX/RX для кнопки и ESC
         private void TogglePtt()
