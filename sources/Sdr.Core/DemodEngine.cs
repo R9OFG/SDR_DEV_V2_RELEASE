@@ -134,6 +134,7 @@ namespace SDR_DEV_APP
             _fadeInc = 0f;
 
             DSP.ResetFm();
+            DSP.ResetAm();
 
             _sqEnv = 0f;
             _sqGate = 0f;

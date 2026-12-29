@@ -592,6 +592,12 @@ namespace SDR_DEV_APP
         private static float cachedAmFs = -1f;
         private static float cachedAmCutoff = -1f;
 
+        // ФВЧ после детектора огибающей: убирает постоянную составляющую
+        // несущей и медленный дрейф (иначе на выходе остаётся огибающая, а не звук).
+        private static float amDcPrevX, amDcPrevY, amDcR = 0.9974f;
+        private static float cachedAmDcFs = -1f;
+        private const float DEMOD_AM_DC_FC_HZ = 20f;
+
         // Шаг интерполяции (0..1)
         private const float DEMOD_AM_INTERP_STEP = 0.15f;
 
@@ -638,6 +644,14 @@ namespace SDR_DEV_APP
             // 2. Инициализация FIR LPF и интерполяция
             EnsureAmLpf(sampleRate, bandwidthHz / 2.0f);
 
+            if (MathF.Abs(sampleRate - cachedAmDcFs) > 0.5f)
+            {
+                cachedAmDcFs = sampleRate;
+                amDcR = MathF.Exp(-2f * MathF.PI * DEMOD_AM_DC_FC_HZ / sampleRate);
+                amDcPrevX = 0f;
+                amDcPrevY = 0f;
+            }
+
             // 3. Фильтрация I/Q с кольцевым буфером
             Span<float> fi = n <= 8192 ? stackalloc float[n] : new float[n];
             Span<float> fq = n <= 8192 ? stackalloc float[n] : new float[n];
@@ -646,16 +660,27 @@ namespace SDR_DEV_APP
                 amLpfCoeffsCurrent!, amLpfCoeffsCurrent!,
                 amLpfBufI!, amLpfBufQ!, ref amLpfIndex);
 
-            // 4. Огибающая |Z| = sqrt(I^2 + Q^2)
-            for (int i = 0; i < n; i++)
-            {
-                audioOut[i] = MathF.Sqrt(fi[i] * fi[i] + fq[i] * fq[i]);
-            }
-
-            // 5. Усиление (по желанию)
+            // 4. Огибающая |Z| = sqrt(I^2 + Q^2) и ФВЧ ~20 Гц
+            // (убирает DC несущей и медленный дрейф, оставляя звук АМ).
             const float GAIN = 1.0f;
             for (int i = 0; i < n; i++)
-                audioOut[i] *= GAIN;
+            {
+                float env = MathF.Sqrt(fi[i] * fi[i] + fq[i] * fq[i]);
+                float y = env - amDcPrevX + amDcR * amDcPrevY;
+                amDcPrevX = env;
+                amDcPrevY = y;
+                audioOut[i] = y * GAIN;
+            }
+        }
+
+        /// <summary>Сброс состояния AM-тракта (после TX, смены источника/моды).</summary>
+        public static void ResetAm()
+        {
+            if (amLpfBufI != null) Array.Clear(amLpfBufI, 0, amLpfBufI.Length);
+            if (amLpfBufQ != null) Array.Clear(amLpfBufQ, 0, amLpfBufQ.Length);
+            amLpfIndex = 0;
+            amDcPrevX = 0f;
+            amDcPrevY = 0f;
         }
 
         // Инициализация LPF для AM и интерполяция

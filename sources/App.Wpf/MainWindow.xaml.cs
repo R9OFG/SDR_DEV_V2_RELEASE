@@ -348,6 +348,7 @@ namespace SdrWpf
 
         private readonly DemodEngine _demod = new();
         private WasapiAudioOutput? _audioOut;
+        private bool _outputListUpdating;
 
         // Мостик «микрофон ПК → SDR» (UAC OUT). При старте всегда выключен.
         private MicBridge? _micBridge;
@@ -737,10 +738,26 @@ namespace SdrWpf
 
         private void CmbOutput_SelectionChanged(object sender, SelectionChangedEventArgs e)
         {
-            // В режиме TCI-клиента смена устройства вывода сразу перезапускает звук
-            if (!_tciClientMode) return;
-            int rate = Volatile.Read(ref _tciIqRate);
-            if (rate > 0) StartAudioOutput(rate);
+            // Перезаполнение списка устройств (открытие выпадающего списка)
+            // не должно перезапускать вывод само по себе.
+            if (_outputListUpdating) return;
+
+            if (_tciClientMode)
+            {
+                // В режиме TCI-клиента смена устройства вывода сразу перезапускает звук
+                int rate = Volatile.Read(ref _tciIqRate);
+                if (rate > 0) StartAudioOutput(rate);
+                return;
+            }
+
+            // Обычный режим: если захват уже идёт, сразу переключаем вывод
+            // на выбранное устройство, не дожидаясь остановки/старта потока.
+            var src = _source;
+            if (src != null && src.IsRunning)
+            {
+                int rate = (int)Math.Round(src.SampleRate);
+                if (rate > 0) StartAudioOutput(rate);
+            }
         }
 
         private void LoadOutputDevices(string? preferId = null)
@@ -753,31 +770,39 @@ namespace SdrWpf
                 if (CmbOutput.SelectedIndex >= 0 && CmbOutput.SelectedIndex < _renderDevices.Count)
                     prevId = _renderDevices[CmbOutput.SelectedIndex].ID;
 
-                _renderDevices = _mmEnum.EnumerateAudioEndPoints(DataFlow.Render, DeviceState.Active).ToList();
-                CmbOutput.ItemsSource = _renderDevices
-                    .Select((d, i) => $"{i + 1}: {d.FriendlyName}")
-                    .ToList();
-
-                int sel = -1;
-
-                if (prevId != null)
-                    sel = _renderDevices.FindIndex(d => d.ID == prevId);
-
-                if (sel < 0 && !string.IsNullOrEmpty(preferId))
-                    sel = _renderDevices.FindIndex(d => d.ID == preferId);
-
-                if (sel < 0)
+                _outputListUpdating = true;
+                try
                 {
-                    try
-                    {
-                        var def = _mmEnum.GetDefaultAudioEndpoint(DataFlow.Render, Role.Multimedia);
-                        sel = _renderDevices.FindIndex(d => d.ID == def.ID);
-                    }
-                    catch { }
-                }
+                    _renderDevices = _mmEnum.EnumerateAudioEndPoints(DataFlow.Render, DeviceState.Active).ToList();
+                    CmbOutput.ItemsSource = _renderDevices
+                        .Select((d, i) => $"{i + 1}: {d.FriendlyName}")
+                        .ToList();
 
-                if (_renderDevices.Count > 0) CmbOutput.SelectedIndex = sel >= 0 ? sel : 0;
-                else Log("Не найдено ни одного устройства вывода звука.");
+                    int sel = -1;
+
+                    if (prevId != null)
+                        sel = _renderDevices.FindIndex(d => d.ID == prevId);
+
+                    if (sel < 0 && !string.IsNullOrEmpty(preferId))
+                        sel = _renderDevices.FindIndex(d => d.ID == preferId);
+
+                    if (sel < 0)
+                    {
+                        try
+                        {
+                            var def = _mmEnum.GetDefaultAudioEndpoint(DataFlow.Render, Role.Multimedia);
+                            sel = _renderDevices.FindIndex(d => d.ID == def.ID);
+                        }
+                        catch { }
+                    }
+
+                    if (_renderDevices.Count > 0) CmbOutput.SelectedIndex = sel >= 0 ? sel : 0;
+                    else Log("Не найдено ни одного устройства вывода звука.");
+                }
+                finally
+                {
+                    _outputListUpdating = false;
+                }
             }
             catch (Exception ex)
             {
