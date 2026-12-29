@@ -237,10 +237,21 @@ namespace SdrWpf
 
         // Параметры со страниц настроек МК (для сводки в окне параметров)
         private int _sdrSMetr = 55;
+        private int _sdrSMeterMode = 1;
+        private int _sdrSMeterPeakHold = 1;
+        private DateTime _smeterModeHoldUntil = DateTime.MinValue;
+        private DateTime _smeterHoldHoldUntil = DateTime.MinValue;
         private int _sdrPlotTop = 5;
         private int _sdrPlotRange = 70;
         private int _sdrBacklight;
         private bool _backlightInit = true;
+        private int _sdrWfSpeed = 1;
+        private bool _wfSpeedInit = true;
+        private DateTime _wfSpeedHoldUntil = DateTime.MinValue;
+        private static readonly int[] WfFftSizes = { 512, 1024, 2048, 4096 };
+        private int _sdrWfFft = 1024;
+        private bool _wfFftInit = true;
+        private DateTime _wfFftHoldUntil = DateTime.MinValue;
 
         // Подавление устаревших @STAT сразу после записи значения пользователем
         private DateTime _ampHoldUntil = DateTime.MinValue;
@@ -555,6 +566,22 @@ namespace SdrWpf
             CmbBacklight.ItemsSource = BacklightItems();
             CmbBacklight.SelectedIndex = 0;
             _backlightInit = false;
+
+            _wfSpeedInit = true;
+            CmbSdrWfSpeed.ItemsSource = WfSpeedItems();
+            CmbSdrWfSpeed.SelectedIndex = _sdrWfSpeed;
+            _wfSpeedInit = false;
+
+            _wfFftInit = true;
+            CmbSdrWfFft.ItemsSource = WfFftSizes;
+            CmbSdrWfFft.SelectedIndex = WfFftIndex(_sdrWfFft);
+            _wfFftInit = false;
+
+            _uiUpdating = true;
+            CmbSdrSMeterMode.ItemsSource = SMeterModeItems();
+            CmbSdrSMeterMode.SelectedIndex = _sdrSMeterMode;
+            ChkSdrSMeterPeakHold.IsChecked = _sdrSMeterPeakHold != 0;
+            _uiUpdating = false;
 
             TxtAmp.Text = "1.000";
             TxtPh.Text = "0.0000";
@@ -2254,6 +2281,24 @@ namespace SdrWpf
                 _backlightInit = false;
             }
 
+            if (CmbSdrWfSpeed != null)
+            {
+                _wfSpeedInit = true;
+                int sel = CmbSdrWfSpeed.SelectedIndex;
+                CmbSdrWfSpeed.ItemsSource = WfSpeedItems();
+                CmbSdrWfSpeed.SelectedIndex = sel >= 0 ? sel : _sdrWfSpeed;
+                _wfSpeedInit = false;
+            }
+
+            if (CmbSdrSMeterMode != null)
+            {
+                _uiUpdating = true;
+                int sel = CmbSdrSMeterMode.SelectedIndex;
+                CmbSdrSMeterMode.ItemsSource = SMeterModeItems();
+                CmbSdrSMeterMode.SelectedIndex = sel >= 0 ? sel : _sdrSMeterMode;
+                _uiUpdating = false;
+            }
+
             UpdateSdrParamFields();
         }
 
@@ -3831,6 +3876,27 @@ namespace SdrWpf
                             _sdrSMetr = smetrVal;
                         break;
 
+                    case "SMODE":
+                        if (DateTime.Now >= _smeterModeHoldUntil &&
+                            int.TryParse(value, out int smodeVal) &&
+                            (smodeVal == 0 || smodeVal == 1))
+                            _sdrSMeterMode = smodeVal;
+                        break;
+
+                    case "SHOLD":
+                        if (DateTime.Now >= _smeterHoldHoldUntil &&
+                            int.TryParse(value, out int sholdVal) &&
+                            (sholdVal == 0 || sholdVal == 1))
+                            _sdrSMeterPeakHold = sholdVal;
+                        break;
+
+                    case "FFTSIZE":
+                        if (DateTime.Now >= _wfFftHoldUntil &&
+                            int.TryParse(value, out int fftSizeVal) &&
+                            Array.IndexOf(WfFftSizes, fftSizeVal) >= 0)
+                            _sdrWfFft = fftSizeVal;
+                        break;
+
                     case "PLOTTOP":
                         if (DateTime.Now >= _plotTopHoldUntil && DateTime.Now >= _plotTopEditUntil &&
                             int.TryParse(value, out int plotTopVal))
@@ -3841,6 +3907,13 @@ namespace SdrWpf
                         if (DateTime.Now >= _plotRangeHoldUntil && DateTime.Now >= _plotRangeEditUntil &&
                             int.TryParse(value, out int plotRangeVal))
                             _sdrPlotRange = plotRangeVal;
+                        break;
+
+                    case "WFSPD":
+                        if (DateTime.Now >= _wfSpeedHoldUntil &&
+                            int.TryParse(value, out int wfSpeedVal) &&
+                            wfSpeedVal >= 0 && wfSpeedVal <= 2)
+                            _sdrWfSpeed = wfSpeedVal;
                         break;
 
                     case "BKL":
@@ -5139,6 +5212,63 @@ namespace SdrWpf
             Loc.Instance.Text("BacklightAuto")
         };
 
+        private string[] WfSpeedItems() => new[]
+        {
+            Loc.Instance.Text("WfSpeedSlow"),
+            Loc.Instance.Text("WfSpeedNormal"),
+            Loc.Instance.Text("WfSpeedFast")
+        };
+
+        private static int WfFftIndex(int size) => size switch
+        {
+            512 => 0,
+            2048 => 2,
+            4096 => 3,
+            _ => 1
+        };
+
+        private string[] SMeterModeItems() => new[]
+        {
+            Loc.Instance.Text("SMeterModePeak"),
+            Loc.Instance.Text("SMeterModeRms")
+        };
+
+        private void CmbSdrSMeterMode_SelectionChanged(object sender, SelectionChangedEventArgs e)
+        {
+            if (_uiUpdating || CmbSdrSMeterMode.SelectedIndex < 0) return;
+
+            _sdrSMeterMode = CmbSdrSMeterMode.SelectedIndex == 0 ? 0 : 1;
+            _smeterModeHoldUntil = DateTime.Now.AddSeconds(1.5);
+            Cmd($"@SET SMODE {_sdrSMeterMode}");
+        }
+
+        private void ChkSdrSMeterPeakHold_Changed(object sender, RoutedEventArgs e)
+        {
+            if (_uiUpdating) return;
+
+            _sdrSMeterPeakHold = ChkSdrSMeterPeakHold.IsChecked == true ? 1 : 0;
+            _smeterHoldHoldUntil = DateTime.Now.AddSeconds(1.5);
+            Cmd($"@SET SHOLD {_sdrSMeterPeakHold}");
+        }
+
+        private void CmbSdrWfSpeed_SelectionChanged(object sender, SelectionChangedEventArgs e)
+        {
+            if (_wfSpeedInit || _uiUpdating || CmbSdrWfSpeed.SelectedIndex < 0) return;
+
+            _sdrWfSpeed = Math.Clamp(CmbSdrWfSpeed.SelectedIndex, 0, 2);
+            _wfSpeedHoldUntil = DateTime.Now.AddSeconds(1.5);
+            Cmd($"@SET WFSPEED {_sdrWfSpeed}");
+        }
+
+        private void CmbSdrWfFft_SelectionChanged(object sender, SelectionChangedEventArgs e)
+        {
+            if (_wfFftInit || _uiUpdating || CmbSdrWfFft.SelectedIndex < 0) return;
+
+            _sdrWfFft = WfFftSizes[Math.Clamp(CmbSdrWfFft.SelectedIndex, 0, WfFftSizes.Length - 1)];
+            _wfFftHoldUntil = DateTime.Now.AddSeconds(1.5);
+            Cmd($"@SET FFTSIZE {_sdrWfFft}");
+        }
+
         private void CmbBacklight_SelectionChanged(object sender, SelectionChangedEventArgs e)
         {
             if (_backlightInit || CmbBacklight.SelectedIndex < 0) return;
@@ -5167,6 +5297,34 @@ namespace SdrWpf
                 _backlightInit = true;
                 CmbBacklight.SelectedIndex = _sdrBacklight != 0 ? 1 : 0;
                 _backlightInit = false;
+            }
+
+            if (CmbSdrWfSpeed != null && !CmbSdrWfSpeed.IsKeyboardFocusWithin)
+            {
+                _wfSpeedInit = true;
+                CmbSdrWfSpeed.SelectedIndex = _sdrWfSpeed;
+                _wfSpeedInit = false;
+            }
+
+            if (CmbSdrWfFft != null && !CmbSdrWfFft.IsKeyboardFocusWithin)
+            {
+                _wfFftInit = true;
+                CmbSdrWfFft.SelectedIndex = WfFftIndex(_sdrWfFft);
+                _wfFftInit = false;
+            }
+
+            if (CmbSdrSMeterMode != null && !CmbSdrSMeterMode.IsKeyboardFocusWithin)
+            {
+                _uiUpdating = true;
+                CmbSdrSMeterMode.SelectedIndex = _sdrSMeterMode;
+                _uiUpdating = false;
+            }
+
+            if (ChkSdrSMeterPeakHold != null && !ChkSdrSMeterPeakHold.IsKeyboardFocusWithin)
+            {
+                _uiUpdating = true;
+                ChkSdrSMeterPeakHold.IsChecked = _sdrSMeterPeakHold != 0;
+                _uiUpdating = false;
             }
         }
 

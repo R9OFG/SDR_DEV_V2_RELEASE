@@ -514,6 +514,15 @@
                                     <TextBox x:Name="TxtSMetr" VerticalContentAlignment="Center"
                                              Margin="0,4,0,8"/>
 
+                                    <TextBlock Text="{Binding [SMeterMode], Source={x:Static loc:Loc.Instance}}"
+                                               Style="{StaticResource Label}"/>
+                                    <ComboBox x:Name="CmbSdrSMeterMode" Margin="0,4,0,8"
+                                              SelectionChanged="CmbSdrSMeterMode_SelectionChanged"/>
+                                    <CheckBox x:Name="ChkSdrSMeterPeakHold" Margin="0,0,0,8"
+                                              Content="{Binding [SMeterPeakHold], Source={x:Static loc:Loc.Instance}}"
+                                              Checked="ChkSdrSMeterPeakHold_Changed"
+                                              Unchecked="ChkSdrSMeterPeakHold_Changed"/>
+
                                     <TextBlock Text="{Binding [PlotTop], Source={x:Static loc:Loc.Instance}}"
                                                Style="{StaticResource Label}"/>
                                     <TextBox x:Name="TxtPlotTop" VerticalContentAlignment="Center"
@@ -523,6 +532,16 @@
                                                Style="{StaticResource Label}"/>
                                     <TextBox x:Name="TxtPlotRange" VerticalContentAlignment="Center"
                                              Margin="0,4,0,0"/>
+
+                                    <TextBlock Text="{Binding [SdrWfSpeed], Source={x:Static loc:Loc.Instance}}"
+                                               Style="{StaticResource Label}" Margin="0,8,0,0"/>
+                                    <ComboBox x:Name="CmbSdrWfSpeed" Margin="0,4,0,0"
+                                              SelectionChanged="CmbSdrWfSpeed_SelectionChanged"/>
+
+                                    <TextBlock Text="{Binding [SdrWfFft], Source={x:Static loc:Loc.Instance}}"
+                                               Style="{StaticResource Label}" Margin="0,8,0,0"/>
+                                    <ComboBox x:Name="CmbSdrWfFft" Margin="0,4,0,0"
+                                              SelectionChanged="CmbSdrWfFft_SelectionChanged"/>
                                 </StackPanel>
                             </Border>
 
